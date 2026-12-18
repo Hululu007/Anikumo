@@ -159,6 +159,9 @@ class _SearchResultCard extends StatelessWidget {
               context.pushNamed('/info/', arguments: item);
             }
           },
+          // Batch 305 (#23): long-press adds to comparison.
+          onLongPress: () =>
+              addToCompare(context, compareEntryForAnime(item)),
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             ClipRRect(

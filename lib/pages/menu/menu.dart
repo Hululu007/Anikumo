@@ -197,12 +197,26 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
               // tablet on the phone masthead. The traversal
               // group gives remote/keyboard focus a defined
               // order through the shell's key entries.
-              if (isWideLayout(MediaQuery.sizeOf(context).width)) {
-                return _sideMenu(context, _selectedIndex, wide: true);
+              final media = MediaQuery.of(context);
+              // Batch 306 (#26): an unfolded foldable
+              // (~690dp, below the wide breakpoint) takes
+              // the side rail too, so the capsule nav
+              // never stretches across the hinge.
+              if (shellUsesSideRail(
+                width: media.size.width,
+                portrait: orientation == Orientation.portrait,
+                hinge: verticalHingeBounds(
+                  media.displayFeatures,
+                  media.size,
+                ),
+              )) {
+                return _sideMenu(
+                  context,
+                  _selectedIndex,
+                  wide: isWideLayout(media.size.width),
+                );
               }
-              return orientation == Orientation.portrait
-                  ? _portraitMenu(context, _selectedIndex)
-                  : _sideMenu(context, _selectedIndex);
+              return _portraitMenu(context, _selectedIndex);
             },
           ),
         ),
@@ -309,7 +323,14 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
     final color = selected
         ? ImmersivePalette.accent
         : Colors.white.withValues(alpha: 0.62);
-    return InkWell(
+    // Batch 306 (#13): the capsule entries are icon +
+    // tiny label; give screen readers a proper button
+    // with its selected state.
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: S.t(label),
+      child: InkWell(
       borderRadius: BorderRadius.circular(24),
       onTap: () => _selectDestination(index),
       onFocusChange: (hasFocus) {
@@ -351,6 +372,7 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
           ],
         ),
       ),
+      ),
     );
   }
 
@@ -359,13 +381,20 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
       valueListenable: GlassStyle.levelNotifier,
       builder: (context, level, _) {
         final glass = GlassStyle.isEnabled;
-        final scheme = Theme.of(context).colorScheme;
-        final theme = Theme.of(context);
-        Widget header = Container(
+        // Batch 302: the masthead joins the immersive
+        // dark home instead of sitting on it as a white
+        // bar (device screenshot).
+        final theme = immersiveHomeTheme(Theme.of(context));
+        final scheme = theme.colorScheme;
+        Widget header = Theme(
+          data: theme,
+          child: Container(
           decoration: BoxDecoration(
             color: glass
-                ? scheme.surface.withValues(alpha: GlassStyle.navFillOpacity)
-                : scheme.surface,
+                ? ImmersivePalette.background.withValues(
+                    alpha: GlassStyle.navFillOpacity,
+                  )
+                : ImmersivePalette.background,
             border: Border(
               bottom: BorderSide(
                 color: scheme.outlineVariant.withValues(alpha: 0.7),
@@ -436,6 +465,7 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
                 ),
               ],
             ),
+          ),
           ),
         );
         // Batch 47: the masthead no longer wraps a live

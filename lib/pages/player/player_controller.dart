@@ -110,6 +110,7 @@ class PlayerController implements Disposable {
   final ValueNotifier<bool> subtitleOverlayEnabled =
       ValueNotifier(SubtitleOverlay.enabledInSettings);
   bool isLocalPlayback = false;
+  bool isPrivateStream = false;
   Timer? hideVolumeUITimer;
   Timer? _volumeGestureSyncTimer;
   double? _pendingGestureVolume;
@@ -206,15 +207,18 @@ class PlayerController implements Disposable {
     _bangumiName = params.bangumiName ?? '';
     _episodeTitle = params.episodeTitle.trim();
     isLocalPlayback = params.isLocalPlayback;
+    isPrivateStream = params.privateStream;
     bangumiId = params.bangumiId;
     currentEpisode = params.episode;
     currentDanmakuEpisodeNumber = params.danmakuEpisodeNumber;
     currentRoad = params.currentRoad;
     referer = params.referer;
 
-    AnikumoLogger().i(
-      'PlayerController: ${params.isLocalPlayback ? "local" : "online"} playback, url: ${params.videoUrl}',
-    );
+    if (!params.privateStream) {
+      AnikumoLogger().i(
+        'PlayerController: ${params.isLocalPlayback ? "local" : "online"} playback, url: ${params.videoUrl}',
+      );
+    }
 
     playback.resetForInit();
     debug.playerLogLevel = GStorage.getSetting(SettingsKeys.playerLogLevel);
@@ -247,6 +251,7 @@ class PlayerController implements Disposable {
         canInstall: () => initialization.isActive,
         offset: params.offset,
         videoSourceFormat: params.videoSourceFormat,
+        privateStream: params.privateStream,
       );
     } catch (e) {
       if (initialization.isStale) {
@@ -255,7 +260,7 @@ class PlayerController implements Disposable {
       playback.loading = false;
       AnikumoLogger().e(
         'PlayerController: failed to initialize video',
-        error: e,
+        error: params.privateStream ? null : e,
       );
       return false;
     }
@@ -561,6 +566,7 @@ class PlayerController implements Disposable {
   }
 
   Future<void> launchExternalPlayer() async {
+    if (isPrivateStream) return;
     await externalPlayback.launch();
   }
 

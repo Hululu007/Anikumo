@@ -9,8 +9,10 @@ import 'package:anikumo/bean/settings/theme_provider.dart';
 import 'package:anikumo/services/i18n/app_language.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:anikumo/services/deep_links/app_deep_links.dart';
+import 'package:anikumo/services/platform/share_intent.dart';
 import 'package:anikumo/services/storage/cache_budget_trimmer.dart';
 import 'package:anikumo/services/storage/storage.dart';
+import 'package:anikumo/services/profile/app_profiles.dart';
 import 'package:anikumo/services/download/download_directory_service.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:anikumo/services/network/metered_network_service.dart';
@@ -24,12 +26,13 @@ import 'package:anikumo/pages/error/storage_error_page.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:anikumo/utils/device.dart';
 import 'package:anikumo/services/platform/desktop_window_config.dart';
+import 'package:anikumo/services/platform/platform_companions.dart';
 import 'package:anikumo/services/platform/webview_feature_service.dart';
 import 'package:anikumo/bean/dialog/dialog_helper.dart';
 import 'package:anikumo/navigation.dart';
 import 'package:anikumo/services/player/mini_player_session.dart';
 
-void main() async {
+void main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   // Batch 18: the default image cache (1000 images / 100 MB)
   // evicts covers aggressively on cover-dense screens (anime
@@ -55,6 +58,13 @@ void main() async {
   PaintingBinding.instance.imageCache.maximumSizeBytes =
       96 * 1024 * 1024;
   AppDeepLinks().start();
+  // Batch 307 (#25): desktop multi-window sibling instance.
+  final launchRoute = DesktopMultiWindow.routeFromArgs(args);
+  if (launchRoute != null) {
+    AppDeepLinks().receiveExternal(launchRoute);
+  }
+  // Batch 300 (#16): Android share-sheet receiver.
+  ShareIntent.start();
   registerEchHttpLicenses();
   MediaKit.ensureInitialized();
   if (Platform.isAndroid || Platform.isIOS) {
@@ -73,6 +83,9 @@ void main() async {
   try {
     final hivePath = '${(await getApplicationSupportDirectory()).path}/hive';
     await Hive.initFlutter(hivePath);
+    // Batch 306 (#15): profile registry decides which
+    // Hive boxes open (default profile = legacy names).
+    await AppProfiles.load(defaultName: '默认档案');
     await GStorage.init();
   } catch (e) {
     debugPrint('Storage initialization failed: $e');

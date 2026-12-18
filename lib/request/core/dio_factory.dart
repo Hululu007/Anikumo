@@ -3,6 +3,8 @@ import 'package:anikumo/request/core/acceleration_interceptors.dart';
 import 'package:anikumo/request/core/dio_logger_interceptor.dart';
 import 'package:anikumo/request/core/ech_adapter.dart';
 import 'package:anikumo/request/core/network_config.dart';
+import 'package:anikumo/request/core/traffic_interceptor.dart';
+import 'package:anikumo/services/network/traffic_stats.dart';
 import 'package:anikumo/utils/http_headers.dart';
 
 class DioFactory {
@@ -39,6 +41,7 @@ class DioFactory {
       receiveTimeout: const Duration(seconds: 30),
     ),
     defaultHeaders: {'user-agent': getRandomUA()},
+    trafficKind: TrafficKind.download,
   );
 
   static Dio createForConfig(NetworkConfig config) {
@@ -62,6 +65,9 @@ class DioFactory {
     Map<String, dynamic> defaultHeaders = const {},
     List<Interceptor> interceptors = const [],
     bool ech = false,
+    // Batch 304 (#12): every factory Dio feeds the
+    // per-day traffic buckets; downloads count apart.
+    TrafficKind trafficKind = TrafficKind.api,
   }) {
     final dio = Dio(
       BaseOptions(
@@ -77,6 +83,7 @@ class DioFactory {
         ? EchAdapter(fallback: config.createAdapter(), config: config)
         : config.createAdapter();
     dio.interceptors.addAll(interceptors);
+    dio.interceptors.add(TrafficInterceptor(trafficKind));
     if (config.enableLog) {
       dio.interceptors.add(DioLoggerInterceptor());
     }

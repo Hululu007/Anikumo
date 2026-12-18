@@ -21,6 +21,7 @@ import 'package:anikumo/bean/widget/violet_components.dart';
 
 import 'package:anikumo/modules/bangumi/bangumi_item.dart';
 import 'package:anikumo/modules/manga/manga_item.dart';
+import 'package:anikumo/pages/compare/compare_entries.dart';
 import 'package:anikumo/pages/search/cross_search_widgets.dart';
 import 'package:anikumo/pages/search/search_controller.dart';
 import 'package:anikumo/services/cross_search_trio.dart';

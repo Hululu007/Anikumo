@@ -1,6 +1,7 @@
 import 'package:flutter_modular/flutter_modular.dart';
 
 import 'package:anikumo/pages/profile/profile_page.dart';
+import 'package:anikumo/pages/profile/profiles_page.dart';
 import 'package:anikumo/pages/profile/sync_explainer_page.dart';
 
 /// Batch 257: the user center's pages — 个人信息 and the
@@ -11,6 +12,8 @@ final profileModule = createModule(
   register: (c) {
     c
       ..route('/', child: (context, state) => const ProfilePage())
+      // Batch 306 (#15): local profile switcher.
+      ..route('/profiles', child: (context, state) => const ProfilesPage())
       ..route(
         '/about-sync',
         child: (context, state) => const SyncExplainerPage(),

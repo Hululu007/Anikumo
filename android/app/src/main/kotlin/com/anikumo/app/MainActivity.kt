@@ -42,6 +42,9 @@ class MainActivity: AudioServiceFragmentActivity() {
     private val STORAGE_CHANNEL = "com.anikumo.app/storage"
     private val PIP_CHANNEL = "com.anikumo.app/pip"
     private var intentChannel: MethodChannel? = null
+    // Batch 300 (#16): share-sheet text receiver.
+    private var shareIntentChannel: MethodChannel? = null
+    private var pendingSharedText: String? = null
     private var pipChannel: MethodChannel? = null
     private var downloadDirectoryChannel: MethodChannel? = null
     private var downloadDirectoryHandler: DownloadDirectoryHandler? = null
@@ -80,6 +83,28 @@ class MainActivity: AudioServiceFragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         registerPipActionReceiverIfNeeded()
+        // Batch 300 (#16): cold-start share intent.
+        pendingSharedText = sharedTextFrom(intent)
+    }
+
+    // Batch 300 (#16): share while already running.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val text = sharedTextFrom(intent) ?: return
+        val channel = shareIntentChannel
+        if (channel != null) {
+            channel.invokeMethod("onSharedText", text)
+        } else {
+            pendingSharedText = text
+        }
+    }
+
+    private fun sharedTextFrom(intent: Intent?): String? {
+        if (intent?.action != Intent.ACTION_SEND) return null
+        if (intent.type?.startsWith("text/") != true) return null
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()
+        return if (text.isNullOrEmpty()) null else text
     }
 
     override fun onDestroy() {
@@ -114,6 +139,7 @@ class MainActivity: AudioServiceFragmentActivity() {
 
     override fun configureFlutterEngine(@NonNull flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        NasCredentialVault.register(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         downloadDirectoryHandler = DownloadDirectoryHandler(this)
         downloadDirectoryChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger, DownloadDirectoryHandler.CHANNEL
@@ -123,6 +149,20 @@ class MainActivity: AudioServiceFragmentActivity() {
             flutterEngine.dartExecutor.binaryMessenger, TtsHandler.CHANNEL
         )
         ttsChannel.setMethodCallHandler(TtsHandler(this, ttsChannel))
+        // Batch 300 (#16): share-sheet text channel.
+        shareIntentChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "com.anikumo.app/share_intent"
+        )
+        shareIntentChannel?.setMethodCallHandler { call, result ->
+            if (call.method == "getInitialSharedText") {
+                val text = pendingSharedText
+                pendingSharedText = null
+                result.success(text)
+            } else {
+                result.notImplemented()
+            }
+        }
         intentChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
         intentChannel?.setMethodCallHandler { call, result ->
             if (call.method == "openWithMime") {

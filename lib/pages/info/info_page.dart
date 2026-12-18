@@ -16,6 +16,8 @@ import 'package:anikumo/modules/bangumi/bangumi_interest.dart';
 import 'package:anikumo/modules/bangumi/bangumi_item.dart';
 import 'package:anikumo/modules/collect/collect_type.dart';
 import 'package:anikumo/services/collect/local_ratings.dart';
+import 'package:anikumo/pages/compare/compare_entries.dart';
+import 'package:anikumo/pages/info/episode_recap_sheet.dart';
 import 'package:anikumo/pages/info/info_actions_menu.dart';
 import 'package:anikumo/pages/info/info_controller.dart';
 import 'package:anikumo/pages/info/info_tabview.dart';
@@ -461,6 +463,35 @@ class _InfoPageState extends State<InfoPage>
                           color: Theme.of(context).colorScheme.onSurfaceVariant,
                         ),
                       ),
+                    // Batch 303 (#5): 前情提要, bounded by
+                    // the watched episode count.
+                    EmbeddedNativeControlArea(
+                      child: IconButton(
+                        tooltip: S.t('前情提要'),
+                        onPressed: () => EpisodeRecapSheet.show(
+                          context,
+                          bangumiItem: infoController.bangumiItem,
+                          watchedEpisodes:
+                              latestOnlineHistory(
+                                GStorage.histories.values,
+                                infoController.bangumiItem.id,
+                              )?.lastWatchEpisode ??
+                              0,
+                        ),
+                        icon: const Icon(AnikumoIcons.history_rounded),
+                      ),
+                    ),
+                    // Batch 305 (#23): add to comparison.
+                    EmbeddedNativeControlArea(
+                      child: IconButton(
+                        tooltip: S.t('加入对比'),
+                        onPressed: () => addToCompare(
+                          context,
+                          compareEntryForAnime(infoController.bangumiItem),
+                        ),
+                        icon: const Icon(AnikumoIcons.balance_rounded),
+                      ),
+                    ),
                     EmbeddedNativeControlArea(
                       child: InfoActionsMenu(
                         bangumiItem: infoController.bangumiItem,

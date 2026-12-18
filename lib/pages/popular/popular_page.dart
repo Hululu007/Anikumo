@@ -408,13 +408,21 @@ class _PopularPageState extends State<PopularPage> {
             child: ImmersivePosterRail(items: list.take(12).toList()),
           ),
         ],
-        contentGrid(rawList),
+        // Batch 302: the grid continues AFTER the rail's
+        // titles instead of repeating them (device report).
+        contentGrid(
+          list.isEmpty ? rawList : immersiveFeedGridItems(list, 12),
+          alreadyFiltered: list.isNotEmpty,
+        ),
       ],
     );
   }
 
-  Widget contentGrid(List<BangumiItem> rawList) {
-    final bangumiList = _filtered(rawList);
+  Widget contentGrid(
+    List<BangumiItem> rawList, {
+    bool alreadyFiltered = false,
+  }) {
+    final bangumiList = alreadyFiltered ? rawList : _filtered(rawList);
     int crossCount = 3;
     if (MediaQuery.sizeOf(context).width > LayoutBreakpoint.compact['width']!) {
       crossCount = 5;

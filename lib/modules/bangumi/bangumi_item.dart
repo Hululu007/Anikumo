@@ -2,6 +2,7 @@ import 'package:hive_ce/hive.dart';
 import 'package:anikumo/modules/bangumi/bangumi_tag.dart';
 import 'package:anikumo/utils/date_time.dart';
 import 'bangumi_interest.dart';
+import 'package:anikumo/utils/title_text.dart';
 
 part 'bangumi_item.g.dart';
 
@@ -155,10 +156,15 @@ class BangumiItem {
       id: json['id'],
       totalEpisodes: parseEpisodeTotal(json),
       type: json['type'] ?? 2,
-      name: json['name'] ?? '',
-      nameCn: (json['name_cn'] ?? '') == ''
-          ? (((json['nameCN'] ?? '') == '') ? json['name'] : json['nameCN'])
-          : json['name_cn'],
+      name: cleanTitleText((json['name'] ?? '').toString()),
+      nameCn: cleanTitleText(
+        ((json['name_cn'] ?? '') == ''
+                ? (((json['nameCN'] ?? '') == '')
+                      ? json['name']
+                      : json['nameCN'])
+                : json['name_cn'])
+            .toString(),
+      ),
       summary: json['summary'] ?? '',
       airDate: airDateStr,
       airWeekday: dateStringToWeekday(

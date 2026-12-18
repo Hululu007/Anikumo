@@ -37,6 +37,9 @@ import 'novel_sources_tab.dart';
 import 'novel_title_import_sheet.dart';
 import 'novel_widgets.dart';
 import 'package:anikumo/bean/widget/anikumo_icons.dart';
+import 'package:anikumo/utils/title_text.dart';
+import 'package:anikumo/services/ui/immersive_home.dart';
+import 'package:anikumo/pages/popular/immersive_home_widgets.dart';
 
 /// The 小说专区 shell: five tabs over a cross-fading stack
 /// (same construction as the manga zone — lazy mount, no
@@ -85,7 +88,12 @@ class _NovelMainPageState extends State<NovelMainPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    // Batch 302: same immersive poster-flow treatment
+    // as the anime zone.
+    return Theme(
+      data: immersiveHomeTheme(Theme.of(context)),
+      child: Scaffold(
+        backgroundColor: ImmersivePalette.background,
       // Batch 260: the user center sits in a fixed
       // app-bar strip — the same always-fixed masthead
       // arrangement as the anime/film zones. Two floating
@@ -161,6 +169,7 @@ class _NovelMainPageState extends State<NovelMainPage> {
           ),
         ],
       ),
+      ),
     );
   }
 }
@@ -189,6 +198,41 @@ class _NovelHomeTabState extends State<NovelHomeTab> {
 
   void _onRevision() {
     if (mounted) setState(() {});
+  }
+
+  Widget _immersiveHero(
+    List<NovelProgress> progress,
+    List<NovelItem> favorites,
+    bool hasSources,
+  ) {
+    final pick = immersiveZoneHeroPick(progress.length, favorites.length);
+    if (pick.continueIndex >= 0) {
+      final entry = progress[pick.continueIndex];
+      return ImmersiveHero(
+        title: cleanTitleText(entry.item.title),
+        coverUrl: entry.item.coverUrl,
+        kicker: S.t('继续阅读'),
+        meta: entry.chapterTitle,
+        actionLabel: S.t('继续阅读'),
+        onPrimary: () => openNovelDetail(context, entry.item),
+        currentZone: AppZone.novel,
+      );
+    }
+    if (pick.hotIndex >= 0) {
+      final item = favorites[pick.hotIndex];
+      return ImmersiveHero(
+        title: cleanTitleText(item.title),
+        coverUrl: item.coverUrl,
+        kicker: S.t('我的收藏'),
+        meta: item.author,
+        actionLabel: S.t('开始阅读'),
+        onPrimary: () => openNovelDetail(context, item),
+        currentZone: AppZone.novel,
+      );
+    }
+    return hasSources
+        ? const _NovelFeaturedBanner()
+        : const SizedBox.shrink();
   }
 
   @override
@@ -274,7 +318,9 @@ class _NovelHomeTabState extends State<NovelHomeTab> {
           // manga home has had since batch 38 — the novel
           // home gets the same top slot, fed by the active
           // source's first explore category.
-          if (sources.isNotEmpty) const _NovelFeaturedBanner(),
+          // Batch 302 immersive hero: continue first,
+          // else favorites head, else featured banner.
+          _immersiveHero(progress, favorites, sources.isNotEmpty),
           if (progress.isNotEmpty) ...[
             NovelSectionHeader(title: S.t('继续阅读')),
             SizedBox(

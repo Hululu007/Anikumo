@@ -7,6 +7,7 @@ import 'package:anikumo/bean/widget/empty_state_widget.dart';
 import 'package:anikumo/modules/download/download_module.dart';
 import 'package:anikumo/modules/bangumi/bangumi_item.dart';
 import 'package:anikumo/pages/download/download_controller.dart';
+import 'package:anikumo/pages/download/download_queue_page.dart';
 import 'package:anikumo/pages/download/download_widgets.dart';
 import 'package:anikumo/pages/video/video_playback_args.dart';
 import 'package:anikumo/services/logging/logger.dart';
@@ -80,7 +81,21 @@ class _DownloadPageState extends State<DownloadPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: SysAppBar(title: Text(S.t('下载管理'))),
+      appBar: SysAppBar(
+        title: Text(S.t('下载管理')),
+        actions: [
+          // Batch 300 (#21): pending queue reorder/priority.
+          IconButton(
+            icon: const Icon(AnikumoIcons.playlist_play_rounded),
+            tooltip: S.t('下载队列'),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const DownloadQueuePage(),
+              ),
+            ),
+          ),
+        ],
+      ),
       body: ValueListenableBuilder<bool>(
         valueListenable: MeteredNetworkService.listenable,
         builder: (context, _, _) => Observer(builder: (context) {

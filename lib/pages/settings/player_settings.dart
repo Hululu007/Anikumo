@@ -9,6 +9,8 @@ import 'package:anikumo/bean/settings/settings_dropdown_tile.dart';
 import 'package:anikumo/pages/player/controller/player_aspect_ratio.dart';
 import 'package:anikumo/pages/player/pip_settings_sheet.dart';
 import 'package:anikumo/pages/settings/low_memory_mode_settings.dart';
+import 'package:anikumo/pages/settings/player_extras_settings.dart';
+import 'package:anikumo/services/subtitle/subtitle_fonts.dart';
 import 'package:anikumo/services/i18n/app_strings.dart';
 import 'package:anikumo/utils/constants.dart';
 import 'package:anikumo/services/storage/storage.dart';
@@ -927,8 +929,32 @@ class _PlayerSettingsPageState extends State<PlayerSettingsPage> {
                   setState(() => subtitleBottomPadding = value);
                 },
               ),
+              // Batch 305 (#20): imported subtitle font,
+              // sharing the novel reader's font catalog.
+              SettingsTile(
+                leading: AnikumoIcons.font_download_rounded,
+                title: Text(S.t('字幕字体')),
+                description: Text(
+                  SubtitleFonts.selected.isEmpty
+                      ? S.t('系统字体')
+                      : SubtitleFonts.list()
+                            .where(
+                              (f) => f.family == SubtitleFonts.selected,
+                            )
+                            .map((f) => f.name)
+                            .firstOrNull ??
+                        S.t('系统字体'),
+                ),
+                onPressed: (_) async {
+                  await showSubtitleFontDialog(context);
+                  setState(() {});
+                },
+              ),
             ],
           ),
+          // Batch 305 (#19/#29): gesture map + watermark.
+          const GestureMapSettingsSection(),
+          const WatermarkSettingsSection(),
           SettingsSection(
             tiles: [
               SettingsTile(

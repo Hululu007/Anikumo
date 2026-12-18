@@ -12,6 +12,7 @@ import 'package:anikumo/pages/collect/collect_library_query.dart';
 import 'package:anikumo/services/collect/watch_progress.dart';
 import 'package:anikumo/bean/widget/anikumo_icons.dart';
 import 'package:anikumo/services/i18n/app_strings.dart';
+import 'package:anikumo/services/ui/wide_layout.dart';
 
 part 'collect_library_card.dart';
 part 'collect_library_controls.dart';
@@ -82,6 +83,12 @@ class _CollectLibraryViewState extends State<CollectLibraryView>
   };
   PageStorageBucket _resultsStorage = PageStorageBucket();
   CollectSort _sort = CollectSort.recentlyChanged;
+  // Batch 306 (#26): two-pane list + detail preview on
+  // wide windows / unfolded foldables. Tapping a card
+  // previews it in the detail pane; the pane's button
+  // opens the real detail page. Narrow keeps tap-to-open.
+  BangumiItem? _previewItem;
+  bool _twoPaneActive = false;
   String _query = '';
   bool _searchExpanded = false;
 
@@ -199,8 +206,17 @@ class _CollectLibraryViewState extends State<CollectLibraryView>
         child: LayoutBuilder(
           builder: (context, constraints) {
             final compact = constraints.maxWidth < 600;
+            final media = MediaQuery.of(context);
+            _twoPaneActive = shouldUseTwoPane(
+              width: constraints.maxWidth,
+              hinge: verticalHingeBounds(
+                media.displayFeatures,
+                media.size,
+              ),
+            );
             final paged =
                 mobile &&
+                !_twoPaneActive &&
                 MediaQuery.orientationOf(context) == Orientation.portrait &&
                 constraints.maxHeight > 320;
             final width = constraints.maxWidth.clamp(0.0, 1560.0);
@@ -237,11 +253,14 @@ class _CollectLibraryViewState extends State<CollectLibraryView>
                     )
                   : ValueListenableBuilder(
                       valueListenable: _selectedType,
-                      builder: (context, selected, _) => _results(
-                        query,
-                        selected,
-                        inset: inset,
-                        header: header,
+                      builder: (context, selected, _) => AdaptiveTwoPane(
+                        list: _results(
+                          query,
+                          selected,
+                          inset: inset,
+                          header: header,
+                        ),
+                        detail: _previewPane(),
                       ),
                     ),
             );
@@ -615,9 +634,91 @@ class _CollectLibraryViewState extends State<CollectLibraryView>
   void _activate(BangumiItem item) {
     if (widget.selectionMode) {
       widget.onToggleSelect?.call(item);
+    } else if (_twoPaneActive) {
+      setState(() => _previewItem = item);
     } else {
       widget.onOpen(item);
     }
+  }
+
+  /// Batch 306 (#26): detail pane for the two-pane
+  /// layout — cover, meta and summary of the tapped
+  /// entry, with the button that opens the full page.
+  Widget _previewPane() {
+    final item = _previewItem;
+    final theme = Theme.of(context);
+    if (item == null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(
+            S.t('点左侧作品在这里预览'),
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      );
+    }
+    final title = item.nameCn.isNotEmpty ? item.nameCn : item.name;
+    final watched = widget.watchedById[item.id];
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: AspectRatio(
+              aspectRatio: 2 / 3,
+              child: LayoutBuilder(
+                builder: (context, constraints) => NetworkImgLayer(
+                  src: item.images['large'] ?? item.images['common'] ?? '',
+                  fallbackSrc: item.images['medium'],
+                  width: constraints.maxWidth,
+                  height: constraints.maxHeight,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Text(title, style: theme.textTheme.headlineSmall),
+          if (item.name.isNotEmpty && item.name != title) ...[
+            const SizedBox(height: 4),
+            Text(
+              item.name,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (widget.showRating && item.ratingScore > 0)
+                Chip(label: Text('${item.ratingScore}')),
+              if (item.airDate.isNotEmpty) Chip(label: Text(item.airDate)),
+              if (watched != null && watched > 0)
+                Chip(label: Text(S.f('看到第 {} 集', [watched]))),
+              for (final tag in item.tags.take(6))
+                Chip(label: Text(tag.name)),
+            ],
+          ),
+          if (item.summary.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Text(item.summary, style: theme.textTheme.bodyMedium),
+          ],
+          const SizedBox(height: 20),
+          FilledButton.icon(
+            onPressed: () => widget.onOpen(item),
+            icon: const Icon(Icons.open_in_new_rounded),
+            label: Text(S.t('查看详情')),
+          ),
+        ],
+      ),
+    );
   }
 
   void _longPress(BangumiItem item) {

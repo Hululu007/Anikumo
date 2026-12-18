@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import 'package:anikumo/modules/manga/manga_item.dart';
 import 'package:anikumo/services/download/download_gate.dart';
+import 'package:anikumo/services/download/download_queue_order.dart';
 import 'package:anikumo/services/network/metered_network_service.dart';
 import 'package:anikumo/services/notifications/download_notification_service.dart';
 
@@ -73,6 +74,42 @@ class MangaDownloadQueue extends ChangeNotifier {
     job._status = MangaDownloadJobStatus.cancelled;
     _jobs.remove(job);
     notifyListeners();
+  }
+
+  /// Batch 300 (#21): queued jobs only, front first —
+  /// the reorderable view of the queue.
+  List<MangaDownloadJob> get queuedJobs => [
+        for (final job in _jobs)
+          if (job.status == MangaDownloadJobStatus.queued) job,
+      ];
+
+  /// Drag-reorder within the queued subset; running and
+  /// finished jobs keep their places.
+  void reorderQueued(int oldIndex, int newIndex) {
+    final queued = queuedJobs;
+    reorderQueueInPlace(queued, oldIndex, newIndex);
+    var cursor = 0;
+    for (var i = 0; i < _jobs.length; i++) {
+      if (_jobs[i].status == MangaDownloadJobStatus.queued) {
+        _jobs[i] = queued[cursor++];
+      }
+    }
+    notifyListeners();
+  }
+
+  /// Move a queued job to the front of the queue.
+  bool prioritize(MangaDownloadJob job) {
+    if (job.status != MangaDownloadJobStatus.queued) return false;
+    final queued = queuedJobs;
+    if (!moveQueueItemToFront(queued, job)) return false;
+    var cursor = 0;
+    for (var i = 0; i < _jobs.length; i++) {
+      if (_jobs[i].status == MangaDownloadJobStatus.queued) {
+        _jobs[i] = queued[cursor++];
+      }
+    }
+    notifyListeners();
+    return true;
   }
 
   void setPaused(bool value) {

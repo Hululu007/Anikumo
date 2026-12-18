@@ -14,6 +14,7 @@ import 'package:anikumo/modules/characters/actor_item.dart';
 import 'package:anikumo/modules/person/person_full_item.dart';
 import 'package:anikumo/pages/info/character_page.dart';
 import 'package:anikumo/request/apis/bangumi_api.dart';
+import 'package:anikumo/services/social/person_follows.dart';
 import 'package:anikumo/bean/widget/anikumo_icons.dart';
 import 'package:anikumo/services/i18n/app_strings.dart';
 
@@ -224,6 +225,47 @@ class _PersonPageState extends State<PersonPage> {
                     ],
                   ),
                 ],
+                // Batch 303 (#8): follow for new-work
+                // alerts; the loaded subjects become the
+                // baseline snapshot.
+                const SizedBox(height: 12),
+                Builder(
+                  builder: (context) {
+                    final following = PersonFollowStore.isFollowing(
+                      widget.personId,
+                    );
+                    return FilledButton.tonalIcon(
+                      onPressed: () async {
+                        if (following) {
+                          await PersonFollowStore.unfollow(widget.personId);
+                        } else {
+                          var subjects = _subjects;
+                          subjects ??= await BangumiApi
+                              .getPersonSubjectsByID(widget.personId)
+                              .catchError(
+                                (_) => const <PersonSubjectEntry>[],
+                              );
+                          await PersonFollowStore.follow(
+                            personId: widget.personId,
+                            name: _displayName,
+                            image: person.image,
+                            subjects: subjects,
+                          );
+                        }
+                        if (mounted) setState(() {});
+                      },
+                      icon: Icon(
+                        following
+                            ? AnikumoIcons.favorite_rounded
+                            : AnikumoIcons.favorite_border_rounded,
+                        size: 18,
+                      ),
+                      label: Text(
+                        following ? S.t('已关注') : S.t('关注'),
+                      ),
+                    );
+                  },
+                ),
               ],
             ),
           ),

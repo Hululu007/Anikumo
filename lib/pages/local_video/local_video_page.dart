@@ -9,9 +9,12 @@ import 'package:anikumo/bean/appbar/sys_app_bar.dart';
 import 'package:anikumo/bean/dialog/dialog_helper.dart';
 import 'package:anikumo/bean/widget/anikumo_icons.dart';
 import 'package:anikumo/bean/widget/empty_state_widget.dart';
+import 'package:anikumo/pages/local_video/local_poster_wall.dart';
 import 'package:anikumo/services/i18n/app_strings.dart';
 import 'package:anikumo/services/local_media/local_video_library.dart';
+import 'package:anikumo/services/local_media/local_video_posters.dart';
 import 'package:anikumo/services/logging/logger.dart';
+import 'package:anikumo/services/storage/storage.dart';
 import 'package:anikumo/services/ui/immersive_home.dart';
 import 'package:anikumo/utils/format.dart';
 
@@ -38,10 +41,44 @@ class _LocalVideoPageState extends State<LocalVideoPage> {
   List<LocalVideoEntry> _entries = const [];
   List<String> _folders = const [];
   bool _loading = true;
+  bool _posterWall = false;
+  late final _scraper = LocalPosterScraper(LocalPosterCache());
+  List<LocalPosterGroup> _groups = const [];
+
+  Future<void> _openGroup(LocalPosterGroup group) async {
+    await context.pushNamed(
+      '/local-video/posters',
+      arguments: (group, _scraper, _store),
+    );
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _toggleWall() async {
+    setState(() => _posterWall = !_posterWall);
+    try {
+      await GStorage.putSetting(SettingsKeys.localPosterWallEnabled, _posterWall);
+    } catch (_) {
+      /* Keep the in-session selection. */
+    }
+  }
+
+  Future<void> _clearPosters() async {
+    try {
+      await _scraper.clear(_groups);
+    } catch (_) {
+      if (mounted) AnikumoDialog.showToast(message: S.t('无法保存海报设置'));
+    }
+    if (mounted) setState(() {});
+  }
 
   @override
   void initState() {
     super.initState();
+    try {
+      _posterWall = GStorage.getSetting(SettingsKeys.localPosterWallEnabled);
+    } catch (_) {
+      /* Default to the original file list. */
+    }
     unawaited(_reload());
   }
 
@@ -52,6 +89,7 @@ class _LocalVideoPageState extends State<LocalVideoPage> {
       if (!mounted) return;
       setState(() {
         _entries = entries;
+        _groups = groupLocalPosters(entries);
         _folders = _store.load().folders;
         _loading = false;
       });
@@ -139,6 +177,27 @@ class _LocalVideoPageState extends State<LocalVideoPage> {
           backgroundColor: ImmersivePalette.background,
           actions: [
             IconButton(
+              tooltip: S.t('磁力边下边播'),
+              icon: const Icon(Icons.downloading_rounded),
+              onPressed: () => context.pushNamed('/local-video/torrent'),
+            ),
+            IconButton(
+              tooltip: S.t('局域网媒体库'),
+              icon: const Icon(Icons.storage),
+              onPressed: () => context.pushNamed('/local-video/nas'),
+            ),
+            IconButton(
+              tooltip: _posterWall ? S.t('文件列表') : S.t('海报墙'),
+              icon: Icon(_posterWall ? Icons.view_list : Icons.grid_view),
+              onPressed: _toggleWall,
+            ),
+            if (_posterWall)
+              IconButton(
+                tooltip: S.t('清空海报缓存'),
+                icon: const Icon(Icons.layers_clear_outlined),
+                onPressed: _clearPosters,
+              ),
+            IconButton(
               tooltip: S.t('重新扫描'),
               icon: const Icon(AnikumoIcons.refresh_rounded),
               onPressed: _loading ? null : _reload,
@@ -219,6 +278,7 @@ class _LocalVideoPageState extends State<LocalVideoPage> {
         ],
       );
     }
+    if (_posterWall) return LocalPosterWall(groups: _groups, scraper: _scraper, onOpen: _openGroup);
     return ListView.builder(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
       itemCount: _entries.length,

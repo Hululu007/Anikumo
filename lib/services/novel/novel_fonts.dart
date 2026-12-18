@@ -164,6 +164,20 @@ abstract final class NovelFonts {
     return font;
   }
 
+  /// Batch 305 (#20): register one catalog font with
+  /// the engine without touching the novel selection —
+  /// the subtitle font picker shares this catalog and
+  /// storage but keeps its own selection key.
+  static Future<void> ensureLoaded(String family) async {
+    final font = list().where((f) => f.family == family).firstOrNull;
+    if (font == null) return;
+    final directory = await _directory();
+    await _load(
+      font,
+      await File('${directory.path}/${font.fileName}').readAsBytes(),
+    );
+  }
+
   static Future<void> select(String family) async {
     final resolved = NovelFontCatalog.resolveSelection(list(), family);
     if (resolved.isNotEmpty) {

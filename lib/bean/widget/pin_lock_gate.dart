@@ -3,6 +3,7 @@ import 'package:anikumo/services/privacy/app_lock.dart';
 import 'package:anikumo/services/ui/app_extras.dart';
 import 'package:anikumo/services/i18n/app_strings.dart';
 import 'package:anikumo/bean/widget/anikumo_icons.dart';
+import 'package:anikumo/services/ui/immersive_home.dart';
 
 /// PIN app-lock gate (batch 15, G10). When a PIN is set, the
 /// app opens on this pad; a correct entry unlocks for the rest
@@ -16,7 +17,9 @@ class PinLockGate extends StatefulWidget {
   State<PinLockGate> createState() => _PinLockGateState();
 }
 
-class _PinLockGateState extends State<PinLockGate> {
+class _PinLockGateState extends State<PinLockGate>
+    with WidgetsBindingObserver {
+  DateTime? _backgroundedAt;
   String _entered = '';
   bool _error = false;
 
@@ -31,10 +34,38 @@ class _PinLockGateState extends State<PinLockGate> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     if (_locked && _biometricOffered) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _locked) _tryBiometric();
       });
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// Batch 304 (#11): returning from the background
+  /// past the grace window relocks the PIN pad (it used
+  /// to stay unlocked for the whole process session).
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      _backgroundedAt = DateTime.now();
+    } else if (state == AppLifecycleState.resumed &&
+        PinLock.isEnabled &&
+        PinLock.unlockedThisSession &&
+        PrivacyGate.shouldRelock(
+          backgroundedAt: _backgroundedAt,
+          now: DateTime.now(),
+          graceMinutes: PrivacyGate.graceMinutes,
+        )) {
+      PinLock.unlockedThisSession = false;
+      setState(() => _entered = '');
+      if (_biometricOffered) _tryBiometric();
     }
   }
 
@@ -68,9 +99,15 @@ class _PinLockGateState extends State<PinLockGate> {
   @override
   Widget build(BuildContext context) {
     if (!_locked) return widget.child;
-    final theme = Theme.of(context);
-    return Scaffold(
-      body: Center(
+    // Batch 304 (#11): immersive dark lock screen.
+    return Theme(
+      data: immersiveHomeTheme(Theme.of(context)),
+      child: Builder(
+        builder: (context) {
+          final theme = Theme.of(context);
+          return Scaffold(
+            backgroundColor: ImmersivePalette.background,
+            body: Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -155,8 +192,22 @@ class _PinLockGateState extends State<PinLockGate> {
                     ),
                 ],
               ),
+            const SizedBox(height: 18),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 40),
+              child: Text(
+                S.t('忘记 PIN 时只能清除应用数据后重新设置，应用内没有后门'),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.outline,
+                ),
+                textAlign: TextAlign.center,
+              ),
+            ),
           ],
         ),
+      ),
+          );
+        },
       ),
     );
   }

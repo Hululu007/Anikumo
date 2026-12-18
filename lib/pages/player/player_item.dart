@@ -14,6 +14,9 @@ import 'package:anikumo/pages/player/player_gesture_detector.dart';
 import 'package:anikumo/pages/player/play_queue_sheet.dart';
 import 'package:anikumo/pages/player/touch_lock_overlay.dart';
 import 'package:anikumo/services/player/play_queue.dart';
+import 'package:anikumo/services/player/player_gesture_map.dart';
+import 'package:anikumo/services/player/screenshot_watermark.dart';
+import 'package:anikumo/services/subtitle/subtitle_fonts.dart';
 import 'package:anikumo/pages/player/player_screenshot_feedback_overlay.dart';
 import 'package:anikumo/pages/player/player_screenshot_sheet.dart';
 import 'package:anikumo/pages/player/controller/player_screenshot_controller.dart';
@@ -166,6 +169,15 @@ class _PlayerItemState extends State<PlayerItem>
   /// Batch 273 (#54): horizontal position (0..1) of the
   /// last double tap, for the side-seek action mode.
   double? _lastDoubleTapFraction;
+
+  /// Batch 305 (#19): two-finger tap tracking for the
+  /// customizable gesture map. [_twoFingerDownAt] also
+  /// lets the single-tap handler stand down when the
+  /// user mapped the two-finger gesture.
+  final Set<int> _activePointers = {};
+  final Map<int, Offset> _pointerStarts = {};
+  DateTime? _twoFingerDownAt;
+  bool _twoFingerMoved = false;
 
   late final AnimationController _panelVisibilityController;
   late final AnimationController _screenshotFeedbackController;
@@ -529,6 +541,36 @@ class _PlayerItemState extends State<PlayerItem>
   }
 
   void _handleTap(PointerDeviceKind? pointerKind) {
+    // Batch 305 (#19): when the two-finger tap is mapped,
+    // hold the single tap briefly so a two-finger tap
+    // does not also toggle playback. Unmapped (the
+    // default) keeps the zero-latency legacy path.
+    final twoFinger = PlayerGestures.customMap()?.actionFor(
+      PlayerGesture.twoFingerTap,
+    );
+    if (twoFinger != null && twoFinger != PlayerGestureAction.none) {
+      final downAt = _twoFingerDownAt;
+      if (downAt != null &&
+          DateTime.now().difference(downAt) <
+              const Duration(milliseconds: 600)) {
+        return;
+      }
+      Future<void>.delayed(const Duration(milliseconds: 280), () {
+        if (!mounted) return;
+        final at = _twoFingerDownAt;
+        if (at != null &&
+            DateTime.now().difference(at) <
+                const Duration(milliseconds: 600)) {
+          return;
+        }
+        _handleTapNow(pointerKind);
+      });
+      return;
+    }
+    _handleTapNow(pointerKind);
+  }
+
+  void _handleTapNow(PointerDeviceKind? pointerKind) {
     if (shouldToggleControllerOnPrimaryTap(
       isDesktop: isDesktop(),
       pointerKind: pointerKind,
@@ -539,7 +581,64 @@ class _PlayerItemState extends State<PlayerItem>
     playerController.playOrPause();
   }
 
+  /// Batch 305 (#19): run one mapped gesture action.
+  /// Brightness/volume/speedBoost are continuous/hold
+  /// actions handled by their own gesture paths and
+  /// never dispatched here.
+  void _runGestureAction(PlayerGestureAction action) {
+    switch (action) {
+      case PlayerGestureAction.none:
+      case PlayerGestureAction.brightness:
+      case PlayerGestureAction.volume:
+      case PlayerGestureAction.speedBoost:
+        return;
+      case PlayerGestureAction.playPause:
+        playerController.playOrPause();
+      case PlayerGestureAction.seekBack:
+        final target =
+            playerController.playback.currentPosition -
+            Duration(seconds: PlayerGestures.seekSeconds);
+        playerController.seek(target < Duration.zero ? Duration.zero : target);
+      case PlayerGestureAction.seekForward:
+        playerController.seek(
+          playerController.playback.currentPosition +
+              Duration(seconds: PlayerGestures.seekSeconds),
+        );
+      case PlayerGestureAction.speedCycle:
+        const speeds = [1.0, 1.25, 1.5, 2.0, 3.0];
+        final current = playerController.playback.playerSpeed;
+        final next = speeds.firstWhere(
+          (s) => s > current + 0.01,
+          orElse: () => speeds.first,
+        );
+        unawaited(setPlaybackSpeed(next));
+      case PlayerGestureAction.screenshot:
+        unawaited(handleScreenshot());
+      case PlayerGestureAction.lock:
+        setState(() => playerController.panel.touchLocked = true);
+      case PlayerGestureAction.nextEpisode:
+        handlePreNextEpisode('next');
+      case PlayerGestureAction.danmakuToggle:
+        handleDanmaku();
+      case PlayerGestureAction.fullscreen:
+        handleFullscreen();
+    }
+  }
+
   void _handleDoubleTap(PointerDeviceKind? pointerKind) {
+    // Batch 305 (#19): a customized gesture map decides
+    // per zone; uncustomized keeps the legacy setting.
+    final custom = PlayerGestures.customMap();
+    if (custom != null) {
+      final fraction = _lastDoubleTapFraction ?? 0.5;
+      final gesture = fraction < 1 / 3
+          ? PlayerGesture.doubleTapLeft
+          : fraction > 2 / 3
+          ? PlayerGesture.doubleTapRight
+          : PlayerGesture.doubleTapCenter;
+      _runGestureAction(custom.actionFor(gesture));
+      return;
+    }
     // Batch 273 (#54): the double-tap action is a user
     // setting — classic play/pause toggle, side seek,
     // or fullscreen.
@@ -901,12 +1000,23 @@ class _PlayerItemState extends State<PlayerItem>
       AnikumoDialog.showToast(message: S.t('暂未获取到画面，请等视频显示后重试'));
       return;
     }
+    final episodeLabel =
+        videoPageController.resolveEpisode(episode)?.displayTitle ??
+        S.f('第 {} 集', [episode.episode]);
     final added = await _screenshots.capture(
-      capturePng: playerController.screenshotPng,
+      // Batch 305 (#29): watermark burns in at capture,
+      // so picker/export/share all carry the same image.
+      capturePng: () async {
+        final png = await playerController.screenshotPng();
+        if (png == null) return null;
+        return ScreenshotWatermark.apply(
+          png,
+          title: videoPageController.title,
+          episode: episodeLabel,
+        );
+      },
       title: videoPageController.title,
-      episode:
-          videoPageController.resolveEpisode(episode)?.displayTitle ??
-          S.f('第 {} 集', [episode.episode]),
+      episode: episodeLabel,
       position: player.state.position,
       isCurrent: () =>
           mounted &&
@@ -935,12 +1045,23 @@ class _PlayerItemState extends State<PlayerItem>
   Future<void> _saveScreenshotToGallery() async {
     _playScreenshotFeedback();
     try {
-      final screenshot = await playerController.screenshotPng();
+      final raw = await playerController.screenshotPng();
       if (!mounted) return;
-      if (screenshot == null || screenshot.isEmpty) {
+      if (raw == null || raw.isEmpty) {
         AnikumoDialog.showToast(message: S.t('截图失败：未获取到图像'));
         return;
       }
+      // Batch 305 (#29): optional watermark, off by
+      // default (bytes pass through untouched).
+      final episode = videoPageController.playbackEpisode;
+      final screenshot = await ScreenshotWatermark.apply(
+        raw,
+        title: videoPageController.title,
+        episode:
+            videoPageController.resolveEpisode(episode)?.displayTitle ??
+            S.f('第 {} 集', [episode.episode]),
+      );
+      if (!mounted) return;
       final result = await SaverGallery.saveImage(
         screenshot,
         fileName: DateTime.timestamp().millisecondsSinceEpoch.toString(),
@@ -1659,6 +1780,9 @@ class _PlayerItemState extends State<PlayerItem>
   void initState() {
     super.initState();
     playerController = widget.playerController;
+    // Batch 305 (#20): make sure the imported subtitle
+    // font (if any) is registered before subtitles paint.
+    unawaited(SubtitleFonts.loadSelected());
     _initKeyboardActions();
     _initPlayerMenu();
     _fullscreenListener = mobx.reaction<bool>(
@@ -1841,7 +1965,48 @@ class _PlayerItemState extends State<PlayerItem>
                               child: Center(child: CircularProgressIndicator()),
                             )
                           : Container(),
-                      GestureDetector(
+                      Listener(
+                        // Batch 305 (#19): two-finger tap
+                        // detection for the gesture map;
+                        // inert while unmapped.
+                        onPointerDown: (event) {
+                          _activePointers.add(event.pointer);
+                          _pointerStarts[event.pointer] = event.position;
+                          if (_activePointers.length == 2) {
+                            _twoFingerDownAt = DateTime.now();
+                            _twoFingerMoved = false;
+                          }
+                        },
+                        onPointerMove: (event) {
+                          final start = _pointerStarts[event.pointer];
+                          if (start != null &&
+                              (event.position - start).distance > 24) {
+                            _twoFingerMoved = true;
+                          }
+                        },
+                        onPointerUp: (event) {
+                          final wasTwo = _activePointers.length == 2;
+                          _activePointers.remove(event.pointer);
+                          _pointerStarts.remove(event.pointer);
+                          if (!wasTwo || _twoFingerMoved) return;
+                          final downAt = _twoFingerDownAt;
+                          if (downAt == null ||
+                              DateTime.now().difference(downAt) >
+                                  const Duration(milliseconds: 400)) {
+                            return;
+                          }
+                          final action = PlayerGestures.customMap()
+                              ?.actionFor(PlayerGesture.twoFingerTap);
+                          if (action != null &&
+                              !playerController.panel.lockPanel) {
+                            _runGestureAction(action);
+                          }
+                        },
+                        onPointerCancel: (event) {
+                          _activePointers.remove(event.pointer);
+                          _pointerStarts.remove(event.pointer);
+                        },
+                        child: GestureDetector(
                         onTapDown: (details) {
                           _lastTapPointerKind = details.kind;
                         },
@@ -1875,6 +2040,17 @@ class _PlayerItemState extends State<PlayerItem>
                           if (playerController.panel.lockPanel) {
                             return;
                           }
+                          // Batch 305 (#19): customized
+                          // long-press runs its action;
+                          // speedBoost (and uncustomized)
+                          // keeps the hold-to-boost.
+                          final action = PlayerGestures.customMap()
+                              ?.actionFor(PlayerGesture.longPress);
+                          if (action != null &&
+                              action != PlayerGestureAction.speedBoost) {
+                            _runGestureAction(action);
+                            return;
+                          }
                           setState(() {
                             playerController.panel.showPlaySpeed = true;
                           });
@@ -1886,6 +2062,12 @@ class _PlayerItemState extends State<PlayerItem>
                           if (playerController.panel.lockPanel) {
                             return;
                           }
+                          final action = PlayerGestures.customMap()
+                              ?.actionFor(PlayerGesture.longPress);
+                          if (action != null &&
+                              action != PlayerGestureAction.speedBoost) {
+                            return;
+                          }
                           setState(() {
                             playerController.panel.showPlaySpeed = false;
                           });
@@ -1895,6 +2077,7 @@ class _PlayerItemState extends State<PlayerItem>
                           color: Colors.transparent,
                           width: double.infinity,
                           height: double.infinity,
+                        ),
                         ),
                       ),
                       // Batch 18: isolate the danmaku canvas —
@@ -2083,7 +2266,32 @@ class _PlayerItemState extends State<PlayerItem>
                                           totalWidth / 2;
                                       final double delta = details.delta.dy;
 
-                                      if (tapPosition < sectionWidth) {
+                                      // Batch 305 (#19): a
+                                      // customized map decides
+                                      // what each vertical zone
+                                      // adjusts (or nothing);
+                                      // uncustomized is the
+                                      // legacy left-brightness /
+                                      // right-volume split.
+                                      final custom =
+                                          PlayerGestures.customMap();
+                                      final zoneAction = custom?.actionFor(
+                                        tapPosition < sectionWidth
+                                            ? PlayerGesture.verticalLeft
+                                            : PlayerGesture.verticalRight,
+                                      );
+                                      if (zoneAction ==
+                                          PlayerGestureAction.none) {
+                                        return;
+                                      }
+                                      final adjustBrightness =
+                                          zoneAction == null
+                                          ? tapPosition < sectionWidth
+                                          : zoneAction ==
+                                                PlayerGestureAction
+                                                    .brightness;
+
+                                      if (adjustBrightness) {
                                         playerController
                                                 .panel
                                                 .brightnessSeeking =

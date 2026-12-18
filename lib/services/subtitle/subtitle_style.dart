@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:anikumo/services/storage/storage.dart';
+import 'package:anikumo/services/subtitle/subtitle_fonts.dart';
 
 /// Batch 285 (#18): user-customizable subtitle style.
 ///
@@ -21,12 +22,17 @@ class SubtitleStyleSettings {
   final String background;
   final double bottomPadding;
 
+  /// Batch 305 (#20): imported subtitle font family;
+  /// '' renders with the system font (the default).
+  final String fontFamily;
+
   const SubtitleStyleSettings({
     this.fontScale = 1.0,
     this.colorPreset = 'pink',
     this.outline = true,
     this.background = 'none',
     this.bottomPadding = 24,
+    this.fontFamily = '',
   });
 
   /// The unscaled media_kit subtitle font size the
@@ -46,6 +52,7 @@ class SubtitleStyleSettings {
         background: GStorage.getSetting(SettingsKeys.subtitleBackground),
         bottomPadding:
             GStorage.getSetting(SettingsKeys.subtitleBottomPadding),
+        fontFamily: SubtitleFonts.selected,
       );
 
   /// Text color for a preset name; unknown names fall
@@ -105,6 +112,7 @@ class SubtitleStyleSettings {
   /// The text style handed to the player's subtitle
   /// view.
   TextStyle toTextStyle() => TextStyle(
+        fontFamily: fontFamily.isEmpty ? null : fontFamily,
         color: textColor,
         fontSize: fontSize,
         backgroundColor: backgroundColor,

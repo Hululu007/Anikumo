@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:anikumo/services/ui/home_sections.dart';
+import 'package:anikumo/services/storage/storage.dart';
 
 /// Batch 290: scheme-1 「沉浸海报流」 home + navigation.
 /// Batch 292 extends the same language to the anime
@@ -130,30 +131,345 @@ const double kCapsuleSideMargin = 12;
 double capsuleContentInset(double safeBottom) =>
     safeBottom + kCapsuleBottomMargin + kCapsuleHeight + 16;
 
+/// Batch 302: hero poster size inside the hero block.
+/// Covers are portrait (2:3) while the hero is wide, so
+/// stretching the cover full-bleed crops it into a giant
+/// face (device report). The hero now paints a blurred
+/// backdrop plus a centered 2:3 poster of this size —
+/// never taller than 52% of the hero, never wider than
+/// 46% of the viewport. Pure.
+({double width, double height}) immersiveHeroPosterSize(
+  double viewportWidth,
+  double heroHeight,
+) {
+  final maxH = heroHeight * 0.52;
+  final maxW = viewportWidth * 0.46;
+  var h = maxH;
+  var w = h * 2 / 3;
+  if (w > maxW) {
+    w = maxW;
+    h = w * 3 / 2;
+  }
+  return (width: w, height: h);
+}
+
+/// Batch 302: feed grid items after the poster rail.
+/// The rail shows the first [railCount] titles; the grid
+/// below must not repeat them (device report: the same
+/// three titles twice). Short lists keep everything in
+/// the grid instead of leaving it empty. Pure.
+List<T> immersiveFeedGridItems<T>(List<T> items, int railCount) {
+  if (railCount <= 0 || items.length <= railCount) return items;
+  return items.sublist(railCount);
+}
+
+/// Batch 302: which entry a zone home hero shows —
+/// the zone's most recent continue entry first, else
+/// the zone's hot-list head, else nothing. Indices into
+/// the two lists; -1 means "not from this list". Pure.
+({int continueIndex, int hotIndex}) immersiveZoneHeroPick(
+  int continueCount,
+  int hotCount,
+) {
+  if (continueCount > 0) return (continueIndex: 0, hotIndex: -1);
+  if (hotCount > 0) return (continueIndex: -1, hotIndex: 0);
+  return (continueIndex: -1, hotIndex: -1);
+}
+
 /// A dark [ThemeData] derived from [base] for the
-/// home subtree only: same fonts and component shapes,
-/// immersive palette. Other pages keep the app theme.
+/// immersive subtree only: same fonts and component
+/// shapes, immersive palette. Other pages keep the
+/// app theme.
+///
+/// Batch 302: the derivation must repaint EVERY
+/// foreground surface, not just the scheme — B290-292
+/// only swapped background/scheme, so textTheme, chips,
+/// list tiles and friends kept their light-theme colors
+/// and rendered dark grey on near-black across the
+/// detail / My / home pages (device screenshots).
 ThemeData immersiveHomeTheme(ThemeData base) {
-  const scheme = ColorScheme.dark(
-    primary: ImmersivePalette.accent,
+  // Batch 306 (#13): high-contrast accessibility mode
+  // pushes ink to pure white and muted well past the
+  // 4.5:1 floor the B302 tests assert.
+  var highContrast = false;
+  try {
+    highContrast = GStorage.getSetting(SettingsKeys.a11yHighContrast);
+  } catch (_) {
+    highContrast = false;
+  }
+  final ink = highContrast ? Colors.white : ImmersivePalette.ink;
+  final muted =
+      highContrast ? const Color(0xFFD6D3E0) : ImmersivePalette.muted;
+  final accent =
+      highContrast ? const Color(0xFFF0D9B5) : ImmersivePalette.accent;
+  final scheme = ColorScheme.dark(
+    primary: accent,
     onPrimary: ImmersivePalette.onAccent,
-    secondary: ImmersivePalette.accent,
+    primaryContainer: Color(0xFF3A2E22),
+    onPrimaryContainer: accent,
+    secondary: accent,
     onSecondary: ImmersivePalette.onAccent,
+    secondaryContainer: Color(0xFF2A2A34),
+    onSecondaryContainer: ink,
+    tertiary: accent,
+    onTertiary: ImmersivePalette.onAccent,
     surface: ImmersivePalette.background,
-    onSurface: ImmersivePalette.ink,
-    onSurfaceVariant: ImmersivePalette.muted,
+    onSurface: ink,
+    onSurfaceVariant: muted,
     surfaceContainerLowest: Color(0xFF08080C),
     surfaceContainerLow: Color(0xFF121218),
     surfaceContainer: Color(0xFF17171F),
     surfaceContainerHigh: ImmersivePalette.soft,
     surfaceContainerHighest: Color(0xFF23232D),
-    outline: Color(0xFF5A5866),
+    outline: Color(0xFF8A8794),
     outlineVariant: Color(0xFF2C2C36),
+    inverseSurface: ink,
+    onInverseSurface: ImmersivePalette.background,
+    shadow: Colors.black,
+    scrim: Colors.black,
+  );
+  // Every text style recolored: primary ink, with the
+  // small/label styles muted. Font family, sizes and
+  // weights come from the base theme untouched.
+  TextStyle? inkStyle(TextStyle? s) => s?.copyWith(color: ink);
+  TextStyle? mutedStyle(TextStyle? s) =>
+      s?.copyWith(color: muted);
+  final t = base.textTheme;
+  final textTheme = t.copyWith(
+    displayLarge: inkStyle(t.displayLarge),
+    displayMedium: inkStyle(t.displayMedium),
+    displaySmall: inkStyle(t.displaySmall),
+    headlineLarge: inkStyle(t.headlineLarge),
+    headlineMedium: inkStyle(t.headlineMedium),
+    headlineSmall: inkStyle(t.headlineSmall),
+    titleLarge: inkStyle(t.titleLarge),
+    titleMedium: inkStyle(t.titleMedium),
+    titleSmall: inkStyle(t.titleSmall),
+    bodyLarge: inkStyle(t.bodyLarge),
+    bodyMedium: inkStyle(t.bodyMedium),
+    bodySmall: mutedStyle(t.bodySmall),
+    labelLarge: inkStyle(t.labelLarge),
+    labelMedium: mutedStyle(t.labelMedium),
+    labelSmall: mutedStyle(t.labelSmall),
   );
   return base.copyWith(
     brightness: Brightness.dark,
     colorScheme: scheme,
+    textTheme: textTheme,
+    primaryTextTheme: textTheme,
     scaffoldBackgroundColor: ImmersivePalette.background,
+    canvasColor: ImmersivePalette.background,
     cardColor: ImmersivePalette.soft,
+    dividerColor: scheme.outlineVariant,
+    hintColor: muted,
+    disabledColor: muted.withValues(alpha: 0.5),
+    iconTheme: base.iconTheme.copyWith(color: ink),
+    primaryIconTheme: base.primaryIconTheme.copyWith(
+      color: ink,
+    ),
+    appBarTheme: base.appBarTheme.copyWith(
+      backgroundColor: ImmersivePalette.background,
+      foregroundColor: ink,
+      surfaceTintColor: Colors.transparent,
+      iconTheme: IconThemeData(color: ink),
+      titleTextStyle: inkStyle(t.titleLarge),
+    ),
+    tabBarTheme: base.tabBarTheme.copyWith(
+      labelColor: accent,
+      unselectedLabelColor: muted,
+      indicatorColor: accent,
+      dividerColor: scheme.outlineVariant,
+    ),
+    chipTheme: base.chipTheme.copyWith(
+      backgroundColor: ImmersivePalette.soft,
+      disabledColor: ImmersivePalette.soft.withValues(alpha: 0.5),
+      selectedColor: scheme.primaryContainer,
+      secondarySelectedColor: scheme.primaryContainer,
+      labelStyle: TextStyle(color: ink),
+      secondaryLabelStyle: TextStyle(color: ink),
+      side: const BorderSide(color: Color(0xFF2C2C36)),
+      iconTheme: IconThemeData(color: accent),
+      checkmarkColor: accent,
+    ),
+    listTileTheme: base.listTileTheme.copyWith(
+      textColor: ink,
+      iconColor: muted,
+      tileColor: Colors.transparent,
+      selectedTileColor: scheme.primaryContainer,
+      selectedColor: accent,
+    ),
+    expansionTileTheme: base.expansionTileTheme.copyWith(
+      textColor: ink,
+      collapsedTextColor: ink,
+      iconColor: muted,
+      collapsedIconColor: muted,
+      backgroundColor: Colors.transparent,
+      collapsedBackgroundColor: Colors.transparent,
+    ),
+    cardTheme: base.cardTheme.copyWith(
+      color: ImmersivePalette.soft,
+      surfaceTintColor: Colors.transparent,
+    ),
+    dialogTheme: base.dialogTheme.copyWith(
+      backgroundColor: const Color(0xFF17171F),
+      surfaceTintColor: Colors.transparent,
+      titleTextStyle: inkStyle(t.titleLarge),
+      contentTextStyle: inkStyle(t.bodyMedium),
+    ),
+    bottomSheetTheme: base.bottomSheetTheme.copyWith(
+      backgroundColor: const Color(0xFF17171F),
+      surfaceTintColor: Colors.transparent,
+      modalBackgroundColor: const Color(0xFF17171F),
+    ),
+    popupMenuTheme: base.popupMenuTheme.copyWith(
+      color: const Color(0xFF1E1E27),
+      surfaceTintColor: Colors.transparent,
+      textStyle: TextStyle(color: ink),
+      iconColor: ink,
+    ),
+    menuTheme: MenuThemeData(
+      style: MenuStyle(
+        backgroundColor: const WidgetStatePropertyAll(Color(0xFF1E1E27)),
+        surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+      ),
+    ),
+    snackBarTheme: base.snackBarTheme.copyWith(
+      backgroundColor: const Color(0xFF2A2A34),
+      contentTextStyle: TextStyle(color: ink),
+      actionTextColor: accent,
+    ),
+    inputDecorationTheme: base.inputDecorationTheme.copyWith(
+      hintStyle: TextStyle(color: muted),
+      labelStyle: TextStyle(color: muted),
+      floatingLabelStyle: TextStyle(color: accent),
+      fillColor: ImmersivePalette.soft,
+      enabledBorder: const OutlineInputBorder(
+        borderSide: BorderSide(color: Color(0xFF2C2C36)),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderSide: BorderSide(color: accent),
+      ),
+    ),
+    textSelectionTheme: base.textSelectionTheme.copyWith(
+      cursorColor: accent,
+      selectionColor: accent.withValues(alpha: 0.35),
+      selectionHandleColor: accent,
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        backgroundColor: accent,
+        foregroundColor: ImmersivePalette.onAccent,
+      ),
+    ),
+    elevatedButtonTheme: ElevatedButtonThemeData(
+      style: ElevatedButton.styleFrom(
+        backgroundColor: ImmersivePalette.soft,
+        foregroundColor: ink,
+        surfaceTintColor: Colors.transparent,
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        foregroundColor: ink,
+        side: const BorderSide(color: Color(0xFF3A3A46)),
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(foregroundColor: accent),
+    ),
+    iconButtonTheme: IconButtonThemeData(
+      style: IconButton.styleFrom(foregroundColor: ink),
+    ),
+    floatingActionButtonTheme: base.floatingActionButtonTheme.copyWith(
+      backgroundColor: accent,
+      foregroundColor: ImmersivePalette.onAccent,
+    ),
+    switchTheme: base.switchTheme.copyWith(
+      thumbColor: WidgetStateProperty.resolveWith(
+        (s) => s.contains(WidgetState.selected)
+            ? ImmersivePalette.onAccent
+            : muted,
+      ),
+      trackColor: WidgetStateProperty.resolveWith(
+        (s) => s.contains(WidgetState.selected)
+            ? accent
+            : const Color(0xFF2A2A34),
+      ),
+    ),
+    checkboxTheme: base.checkboxTheme.copyWith(
+      fillColor: WidgetStateProperty.resolveWith(
+        (s) => s.contains(WidgetState.selected)
+            ? accent
+            : Colors.transparent,
+      ),
+      checkColor: const WidgetStatePropertyAll(ImmersivePalette.onAccent),
+      side: BorderSide(color: muted),
+    ),
+    radioTheme: base.radioTheme.copyWith(
+      fillColor: WidgetStateProperty.resolveWith(
+        (s) => s.contains(WidgetState.selected)
+            ? accent
+            : muted,
+      ),
+    ),
+    sliderTheme: base.sliderTheme.copyWith(
+      activeTrackColor: accent,
+      thumbColor: accent,
+      inactiveTrackColor: const Color(0xFF2A2A34),
+      valueIndicatorColor: accent,
+      valueIndicatorTextStyle: const TextStyle(
+        color: ImmersivePalette.onAccent,
+      ),
+    ),
+    progressIndicatorTheme: base.progressIndicatorTheme.copyWith(
+      color: accent,
+      linearTrackColor: const Color(0xFF2A2A34),
+      circularTrackColor: const Color(0xFF2A2A34),
+    ),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: SegmentedButton.styleFrom(
+        foregroundColor: muted,
+        selectedForegroundColor: ImmersivePalette.onAccent,
+        selectedBackgroundColor: accent,
+        side: const BorderSide(color: Color(0xFF2C2C36)),
+      ),
+    ),
+    navigationBarTheme: base.navigationBarTheme.copyWith(
+      backgroundColor: ImmersivePalette.capsule,
+      surfaceTintColor: Colors.transparent,
+      indicatorColor: accent.withValues(alpha: 0.18),
+      labelTextStyle: WidgetStateProperty.resolveWith(
+        (s) => TextStyle(
+          color: s.contains(WidgetState.selected)
+              ? accent
+              : muted,
+          fontSize: 11,
+        ),
+      ),
+      iconTheme: WidgetStateProperty.resolveWith(
+        (s) => IconThemeData(
+          color: s.contains(WidgetState.selected)
+              ? accent
+              : muted,
+        ),
+      ),
+    ),
+    searchBarTheme: base.searchBarTheme.copyWith(
+      backgroundColor: const WidgetStatePropertyAll(ImmersivePalette.soft),
+      textStyle: WidgetStatePropertyAll(
+        TextStyle(color: ink),
+      ),
+      hintStyle: WidgetStatePropertyAll(
+        TextStyle(color: muted),
+      ),
+    ),
+    dividerTheme: base.dividerTheme.copyWith(color: scheme.outlineVariant),
+    tooltipTheme: base.tooltipTheme.copyWith(
+      decoration: BoxDecoration(
+        color: const Color(0xFF2A2A34),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      textStyle: TextStyle(color: ink, fontSize: 12),
+    ),
   );
 }

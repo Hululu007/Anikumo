@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:hive_ce/hive.dart';
 import 'package:liuguang_storage/liuguang_storage.dart';
 
+import 'package:anikumo/services/profile/app_profiles.dart';
+
 /// Batch 203: the 流光 LiuGuang engine's [StorageAdapter]
 /// on top of the app's already-initialized Hive (main.dart
 /// runs Hive.initFlutter once for the whole app — the
@@ -20,7 +22,7 @@ class AnikumoLiuguangStorage implements StorageAdapter {
   Future<Box<String>> _box(String table) async {
     final existing = _boxes[table];
     if (existing != null && existing.isOpen) return existing;
-    final box = await Hive.openBox<String>('liuguang_$table');
+    final box = await Hive.openBox<String>(AppProfiles.boxName('liuguang_$table'));
     _boxes[table] = box;
     return box;
   }

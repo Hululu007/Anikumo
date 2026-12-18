@@ -141,6 +141,8 @@ class OfflineVideoPlaybackArgs extends VideoPlaybackArgs {
     this.initialOffsetSeconds,
     this.onProgress,
     this.offsetForEpisode,
+    this.privateStream = false,
+    this.onSessionClosed,
   });
 
   final String pluginName;
@@ -155,7 +157,7 @@ class OfflineVideoPlaybackArgs extends VideoPlaybackArgs {
   final bool externalPlayback;
 
   /// Batch 208: local file paths keyed by
-  /// '<originalRoad>:<episodeNumber>', consulted before the
+  /// `<originalRoad>:<episodeNumber>`, consulted before the
   /// anime download repository when [externalPlayback] is set.
   final Map<String, String>? localPathsByKey;
 
@@ -175,4 +177,12 @@ class OfflineVideoPlaybackArgs extends VideoPlaybackArgs {
 
   /// Batch 294: see [ExternalOffsetResolver].
   final ExternalOffsetResolver? offsetForEpisode;
+
+  /// A direct stream on an external playlist, not an on-disk download.
+  /// Keep the local transport URL out of diagnostics and device hand-offs.
+  final bool privateStream;
+
+  /// Releases the external source when the player (including any mini
+  /// session) is disposed, rather than when the route is popped.
+  final Future<void> Function()? onSessionClosed;
 }

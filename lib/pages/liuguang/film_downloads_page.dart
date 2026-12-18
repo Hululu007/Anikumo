@@ -201,6 +201,15 @@ class _FilmDownloadsPageState extends State<FilmDownloadsPage> {
               icon: const Icon(AnikumoIcons.play_circle_rounded),
               onPressed: () => _play(task),
             ),
+          // Batch 300 (#21): a queued film task can jump
+          // the line and start right away (the engine
+          // manager has no reorderable scheduler).
+          if (task.status == DownloadStatus.queued)
+            IconButton(
+              tooltip: S.t('优先下载'),
+              icon: const Icon(AnikumoIcons.vertical_align_top_rounded),
+              onPressed: () => manager.start(task.id),
+            ),
           if (active)
             IconButton(
               tooltip: S.t('暂停'),

@@ -9,6 +9,8 @@ import 'package:anikumo/bean/widget/content_section.dart';
 import 'package:anikumo/pages/settings/danmaku/danmaku_ch_convert_tile.dart';
 import 'package:anikumo/pages/settings/danmaku/danmaku_shield_settings_sheet.dart';
 import 'package:anikumo/pages/settings/danmaku/danmaku_time_offset_sheet.dart';
+import 'package:anikumo/modules/danmaku/danmaku_module.dart';
+import 'package:anikumo/pages/player/danmaku_word_cloud_sheet.dart';
 import 'package:anikumo/services/anime/anime_features.dart';
 import 'package:anikumo/services/i18n/app_strings.dart';
 import 'package:anikumo/services/storage/storage.dart';
@@ -17,6 +19,7 @@ import 'package:anikumo/bean/widget/anikumo_icons.dart';
 enum _DanmakuSettingsDestination {
   timeOffset,
   shield,
+  wordCloud,
 }
 
 Future<void> showDanmakuSettingsSheet({
@@ -24,6 +27,10 @@ Future<void> showDanmakuSettingsSheet({
   required DanmakuController danmakuController,
   required VoidCallback onUpdateDanmakuSpeed,
   VoidCallback? onTimelineOffsetChanged,
+  // Batch 304 (#10): current episode danmaku + seek,
+  // feeding the word cloud entry when provided.
+  List<DanmakuEntry>? danmakuEntries,
+  ValueChanged<double>? onSeekToSecond,
 }) async {
   final destination =
       await showAdaptiveBottomSheet<_DanmakuSettingsDestination>(
@@ -32,6 +39,7 @@ Future<void> showDanmakuSettingsSheet({
       return _DanmakuSettingsSheet(
         danmakuController: danmakuController,
         onUpdateDanmakuSpeed: onUpdateDanmakuSpeed,
+        hasDanmakuEntries: danmakuEntries != null,
       );
     },
   );
@@ -44,6 +52,10 @@ Future<void> showDanmakuSettingsSheet({
       _DanmakuSettingsDestination.timeOffset => DanmakuTimeOffsetSheet(
           onTimelineOffsetChanged: onTimelineOffsetChanged,
         ),
+      _DanmakuSettingsDestination.wordCloud => DanmakuWordCloudSheet(
+          entries: danmakuEntries ?? const [],
+          onSeekToSecond: onSeekToSecond,
+        ),
     },
   );
 }
@@ -55,7 +67,10 @@ class _DanmakuSettingsSheet extends StatefulWidget {
   const _DanmakuSettingsSheet({
     required this.danmakuController,
     required this.onUpdateDanmakuSpeed,
+    this.hasDanmakuEntries = false,
   });
+
+  final bool hasDanmakuEntries;
 
   @override
   State<_DanmakuSettingsSheet> createState() => _DanmakuSettingsSheetState();
@@ -258,6 +273,14 @@ class _DanmakuSettingsSheetState extends State<_DanmakuSettingsSheet> {
                     onPressed: (context) => Navigator.of(context)
                         .pop(_DanmakuSettingsDestination.timeOffset),
                   ),
+                  if (widget.hasDanmakuEntries)
+                    SettingsTile(
+                      leading: AnikumoIcons.bar_chart_rounded,
+                      title: Text(S.t('弹幕词云')),
+                      description: Text(S.t('本集高频词，点词看相关弹幕')),
+                      onPressed: (context) => Navigator.of(context)
+                          .pop(_DanmakuSettingsDestination.wordCloud),
+                    ),
                   SettingsTile(
                     leading: AnikumoIcons.filter_alt_outlined,
                     title: Text(S.t('屏蔽规则')),

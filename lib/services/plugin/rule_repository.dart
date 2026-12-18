@@ -99,21 +99,39 @@ class RuleRepository {
       Uri.parse(base).resolveUri(Uri(pathSegments: ['$ruleName.json']));
 
   static Future<String> _getText(String url) async {
-    final response = await Dio().get<String>(
-      url,
-      options: Options(
-        responseType: ResponseType.plain,
-        connectTimeout: const Duration(seconds: 15),
-        receiveTimeout: const Duration(seconds: 30),
-      ),
-    );
-    return response.data ?? '';
+    try {
+      final response = await Dio().get<String>(
+        url,
+        options: Options(
+          responseType: ResponseType.plain,
+          connectTimeout: const Duration(seconds: 15),
+          receiveTimeout: const Duration(seconds: 30),
+        ),
+      );
+      return response.data ?? '';
+    } on DioException catch (e) {
+      // Batch 302: a wrong address (404) used to report
+      // as 「网络连接失败」 — classify so the page can say
+      // what actually happened.
+      throw RuleRepositoryException(
+        ruleRepositoryErrorKind(
+          statusCode: e.response?.statusCode,
+          type: e.type,
+        ),
+      );
+    }
   }
 
   /// Fetches and parses the repository catalog.
   static Future<RuleCatalog> fetchCatalog(String base) async {
     final raw = await _getText(catalogUri(base).toString());
-    return parseCatalog(raw);
+    try {
+      return parseCatalog(raw);
+    } on FormatException {
+      throw const RuleRepositoryException(
+        RuleRepositoryErrorKind.badFormat,
+      );
+    }
   }
 
   static RuleCatalog parseCatalog(String raw) {
@@ -146,6 +164,46 @@ class RuleRepository {
     }
     return Plugin.fromJson(Map<String, dynamic>.from(decoded));
   }
+}
+
+/// Batch 302: why a repository load failed, in user
+/// terms. [notFound] = the address answered but there
+/// is no repository there (wrong address / missing
+/// branch segment / not a rule repo at all);
+/// [badFormat] = index.json arrived but is not a
+/// catalog; [unreachable] = the network itself failed.
+enum RuleRepositoryErrorKind { notFound, badFormat, unreachable }
+
+/// Pure classification from the HTTP outcome.
+RuleRepositoryErrorKind ruleRepositoryErrorKind({
+  int? statusCode,
+  DioExceptionType? type,
+}) {
+  if (statusCode != null) {
+    return RuleRepositoryErrorKind.notFound;
+  }
+  return RuleRepositoryErrorKind.unreachable;
+}
+
+class RuleRepositoryException implements Exception {
+  const RuleRepositoryException(this.kind);
+
+  final RuleRepositoryErrorKind kind;
+
+  String get message => switch (kind) {
+    RuleRepositoryErrorKind.notFound => S.t(
+      '仓库不存在或地址不对：该地址下没有规则目录（index.json）。raw 地址要带分支段，如 …/用户/仓库/main；仓库本身也得是规则仓库格式。',
+    ),
+    RuleRepositoryErrorKind.badFormat => S.t(
+      'index.json 格式不对：不是规则目录（应为规则条目数组）。',
+    ),
+    RuleRepositoryErrorKind.unreachable => S.t(
+      '网络连不上仓库地址，请检查网络后重试。',
+    ),
+  };
+
+  @override
+  String toString() => message;
 }
 
 class RuleCatalog {

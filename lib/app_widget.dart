@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -16,6 +17,7 @@ import 'package:tray_manager/tray_manager.dart';
 import 'package:anikumo/services/logging/logger.dart';
 import 'package:anikumo/services/network/metered_network_service.dart';
 import 'package:anikumo/services/platform/app_exit.dart';
+import 'package:anikumo/services/platform/clipboard_link_watch.dart';
 import 'package:anikumo/services/platform/tray_service.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:anikumo/bean/dialog/dialog_helper.dart';
@@ -40,6 +42,7 @@ class _AppWidgetState extends State<AppWidget>
   final TrayManager trayManager = TrayManager.instance;
   bool _isHandlingWindowClose = false;
   bool _didApplyStoredThemeSettings = false;
+  StreamSubscription<void>? _a11ySubscription;
   Brightness? _lastTitleBarBrightness;
 
   @override
@@ -48,6 +51,15 @@ class _AppWidgetState extends State<AppWidget>
     trayManager.addListener(this);
     windowManager.addListener(this);
     WidgetsBinding.instance.addObserver(this);
+    // Batch 306 (#13): accessibility toggles apply
+    // app-wide without a restart.
+    _a11ySubscription = GStorage.watchSettings([
+      SettingsKeys.a11yHighContrast,
+      SettingsKeys.a11yReduceMotion,
+      SettingsKeys.textScaleFactor,
+    ]).listen((_) {
+      if (mounted) setState(() {});
+    });
     _initializePlatformIntegrations();
   }
 
@@ -84,6 +96,7 @@ class _AppWidgetState extends State<AppWidget>
 
   @override
   void dispose() {
+    _a11ySubscription?.cancel();
     trayManager.removeListener(this);
     windowManager.removeListener(this);
     WidgetsBinding.instance.removeObserver(this);
@@ -479,6 +492,8 @@ class _AppWidgetState extends State<AppWidget>
       AnikumoLogger()
           .i("AppLifecycleState.resumed: Application moved to foreground");
       await MeteredNetworkService.refresh();
+      // Batch 300 (#17): clipboard work-link prompt.
+      ClipboardLinkWatch.check();
     } else if (state == AppLifecycleState.inactive) {
       AnikumoLogger().i("AppLifecycleState.inactive: Application is inactive");
     }
@@ -500,6 +515,26 @@ class _AppWidgetState extends State<AppWidget>
     // Batch 262: keep a "follow system" language selection in
     // sync with the platform locale.
     context.read<LocaleProvider>().refreshSystemLocale();
+  }
+
+  /// Batch 306 (#13): foreground extremes for the
+  /// high-contrast accessibility mode.
+  ThemeData _boostContrast(ThemeData theme) {
+    final dark = theme.brightness == Brightness.dark;
+    final scheme = theme.colorScheme.copyWith(
+      onSurface: dark ? Colors.white : Colors.black,
+      onSurfaceVariant: dark
+          ? const Color(0xFFE3E0EC)
+          : const Color(0xFF1C1B20),
+      outline: dark ? const Color(0xFFC9C6D4) : const Color(0xFF3A3842),
+    );
+    return theme.copyWith(
+      colorScheme: scheme,
+      textTheme: theme.textTheme.apply(
+        bodyColor: scheme.onSurface,
+        displayColor: scheme.onSurface,
+      ),
+    );
   }
 
   @override
@@ -533,6 +568,17 @@ class _AppWidgetState extends State<AppWidget>
         final effectiveDarkTheme = useDynamicColor && oledEnhance
             ? oledDarkTheme(dynamicDarkTheme)
             : dynamicDarkTheme;
+        // Batch 306 (#13): high-contrast accessibility
+        // mode pushes foreground colors to the extremes
+        // on both app themes (immersive pages derive
+        // their own boosted palette).
+        final highContrastTheme =
+            GStorage.getSetting(SettingsKeys.a11yHighContrast);
+        final appLightTheme =
+            highContrastTheme ? _boostContrast(lightTheme) : lightTheme;
+        final appDarkTheme = highContrastTheme
+            ? _boostContrast(effectiveDarkTheme)
+            : effectiveDarkTheme;
 
         return MaterialApp.router(
           // Batch 266: keyed by the UI language so a language
@@ -549,14 +595,28 @@ class _AppWidgetState extends State<AppWidget>
           ],
           supportedLocales: kSupportedAppLocales,
           locale: localeProvider.locale,
-          theme: lightTheme,
-          darkTheme: effectiveDarkTheme,
+          theme: appLightTheme,
+          darkTheme: appDarkTheme,
           themeMode: _effectiveThemeMode(themeProvider.themeMode),
           builder: (context, child) {
             // Batch 15: global text scale (G2) + PIN lock (G10).
             final scale = GStorage.getSetting(SettingsKeys.textScaleFactor);
+            // Batch 306 (#13): accessibility — reduce
+            // motion kills page/rail animation via
+            // MediaQuery.disableAnimations (Material and
+            // the collect tabs already honor it), high
+            // contrast is announced to the platform and
+            // applied in the themes below + immersive
+            // derivation.
+            final reduceMotion =
+                GStorage.getSetting(SettingsKeys.a11yReduceMotion);
+            final highContrast =
+                GStorage.getSetting(SettingsKeys.a11yHighContrast);
             final scaled = MediaQuery.of(context).copyWith(
               textScaler: TextScaler.linear(scale.clamp(0.8, 1.4)),
+              disableAnimations: reduceMotion ||
+                  MediaQuery.of(context).disableAnimations,
+              highContrast: highContrast,
             );
             return PinLockGate(
               // Batch 275 (#46): biometric lock for the

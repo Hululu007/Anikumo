@@ -13,6 +13,7 @@ import 'package:anikumo/utils/file_system.dart';
 import 'package:anikumo/services/logging/logger.dart';
 import 'package:anikumo/services/download/download_directory_service.dart';
 import 'package:anikumo/services/download/download_gate.dart';
+import 'package:anikumo/services/download/download_queue_order.dart';
 import 'package:anikumo/services/download/rate_limiter.dart';
 import 'package:anikumo/services/network/metered_network_service.dart';
 import 'package:anikumo/services/notifications/download_notification_service.dart';
@@ -112,6 +113,11 @@ abstract class IDownloadManager {
   Future<void> deleteRecordFiles(int bangumiId, String pluginName,
       {DownloadRecord? record});
   double getSpeed(String recordKey, int episodeNumber);
+
+  /// Batch 300 (#21): pending queue, front first.
+  List<DownloadRequest> get queuedRequests;
+  void reorderQueued(int oldIndex, int newIndex);
+  bool prioritizeQueued(String recordKey, int episodeNumber);
 }
 
 class _SpeedTracker {
@@ -398,6 +404,26 @@ class DownloadManager implements IDownloadManager {
         (r) => r.recordKey == recordKey && r.episodeNumber == episodeNumber,
       );
     }
+  }
+
+  // Batch 300 (#21): queue priority. Reordering only
+  // affects what starts next; running downloads are
+  // never interrupted.
+  @override
+  List<DownloadRequest> get queuedRequests => List.unmodifiable(_queue);
+
+  @override
+  void reorderQueued(int oldIndex, int newIndex) =>
+      reorderQueueInPlace(_queue, oldIndex, newIndex);
+
+  @override
+  bool prioritizeQueued(String recordKey, int episodeNumber) {
+    final request = _queue
+        .where((r) =>
+            r.recordKey == recordKey && r.episodeNumber == episodeNumber)
+        .firstOrNull;
+    if (request == null) return false;
+    return moveQueueItemToFront(_queue, request);
   }
 
   void _processQueue() {

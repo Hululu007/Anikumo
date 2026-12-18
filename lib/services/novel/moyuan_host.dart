@@ -9,6 +9,7 @@ import 'package:flutter_js/flutter_js.dart';
 import 'package:hive_ce/hive.dart';
 
 import '../storage/storage.dart';
+import '../profile/app_profiles.dart';
 import 'legado_gbk.dart';
 
 /// Batch 174: host for the MoYuan novel engine.
@@ -960,7 +961,7 @@ class MoyuanHost {
   Future<Box<String>>? _boxFuture;
 
   Future<Box<String>> _box() =>
-      _boxFuture ??= Hive.openBox<String>('moyuan_store');
+      _boxFuture ??= Hive.openBox<String>(AppProfiles.boxName('moyuan_store'));
 
   void _onStorageMessage(dynamic args) {
     final map = (args as Map).cast<String, dynamic>();

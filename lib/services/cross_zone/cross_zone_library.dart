@@ -9,6 +9,7 @@ import 'package:anikumo/services/liuguang/video_engine.dart';
 import 'package:anikumo/services/manga/manga_library.dart';
 import 'package:anikumo/services/novel/novel_library.dart';
 import 'package:anikumo/services/storage/storage.dart';
+import 'package:anikumo/utils/title_text.dart';
 
 /// Batch 275 (#43/#45): cross-zone aggregation of the
 /// user's own library — one mixed "continue" list for
@@ -93,7 +94,7 @@ abstract final class CrossZoneLibrary {
         entries.add(
           ContinueEntry(
             zone: 'anime',
-            title: item.nameCn.isNotEmpty ? item.nameCn : item.name,
+            title: cleanTitleText(item.nameCn.isNotEmpty ? item.nameCn : item.name),
             subtitle: history.lastWatchEpisodeName.isNotEmpty
                 ? history.lastWatchEpisodeName
                 : '第 ${history.lastWatchEpisode} 集',
@@ -114,7 +115,7 @@ abstract final class CrossZoneLibrary {
       for (final entry in progress.take(8)) {
         final item = MangaItem(
           id: entry.mangaId,
-          title: entry.mangaTitle,
+          title: cleanTitleText(entry.mangaTitle),
           description: '',
           coverUrl: entry.coverUrl,
           author: '',
@@ -126,7 +127,7 @@ abstract final class CrossZoneLibrary {
         entries.add(
           ContinueEntry(
             zone: 'manga',
-            title: entry.mangaTitle,
+            title: cleanTitleText(entry.mangaTitle),
             subtitle: entry.chapterLabel,
             coverUrl: entry.coverUrl,
             updatedAtMs: entry.updatedAtMs,
@@ -149,7 +150,7 @@ abstract final class CrossZoneLibrary {
         entries.add(
           ContinueEntry(
             zone: 'novel',
-            title: item.title,
+            title: cleanTitleText(item.title),
             subtitle: entry.chapterTitle,
             coverUrl: item.coverUrl,
             updatedAtMs: entry.updatedAt,
@@ -174,7 +175,7 @@ abstract final class CrossZoneLibrary {
         entries.add(
           ContinueEntry(
             zone: 'film',
-            title: row.title,
+            title: cleanTitleText(row.title),
             subtitle: row.episodeId ?? '',
             coverUrl: snapshot?['coverUrl']?.toString() ?? '',
             updatedAtMs: row.lastPlayedAt.millisecondsSinceEpoch,

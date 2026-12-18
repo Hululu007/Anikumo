@@ -2106,6 +2106,25 @@ class SettingsKeys {
     group: SettingGroup.misc,
   );
 
+  /// Batch 304 (#11): minutes in the background before
+  /// the app lock asks again (0 = lock immediately,
+  /// -1 = only at cold start). Default keeps the old
+  /// fixed five minutes.
+  static const appLockGraceMinutes = SettingKey<int>(
+    'appLockGraceMinutes',
+    5,
+    group: SettingGroup.misc,
+  );
+
+  /// Batch 304 (#12): per-day network traffic buckets
+  /// ({'yyyy-MM-dd': {'api': bytes, 'download': bytes}}),
+  /// kept on-device only.
+  static const trafficStatsJson = SettingKey<String>(
+    'trafficStatsJson',
+    '',
+    group: SettingGroup.misc,
+  );
+
   /// Batch 274 (#41): automatic local backup schedule.
   static const autoBackupEnabled = SettingKey<bool>(
     'autoBackupEnabled',
@@ -2399,7 +2418,192 @@ class SettingsKeys {
     group: SettingGroup.interface,
   );
 
+  // B300: clipboard work-link prompt + last prompted
+  // content fingerprint (same content prompts once).
+  static const clipboardLinkPromptEnabled = SettingKey<bool>(
+    'clipboardLinkPromptEnabled',
+    true,
+    group: SettingGroup.misc,
+  );
+  static const clipboardLinkLastFingerprint = SettingKey<String>(
+    'clipboardLinkLastFingerprint',
+    '',
+    group: SettingGroup.misc,
+  );
+
+  static const localPosterWallEnabled = SettingKey<bool>(
+    'localPosterWallEnabled',
+    false,
+    group: SettingGroup.interface,
+  );
+  static const localPosterCacheJson = SettingKey<String>(
+    'localPosterCacheJson',
+    '',
+    group: SettingGroup.download,
+  );
+  // Device-local server references only; credentials live in the OS vault.
+  static const nasVideoServersJson = SettingKey<String>(
+    'nasVideoServersJson',
+    '',
+    group: SettingGroup.download,
+  );
+
+  // B303: episode recap cache + optional user-configured
+  // OpenAI-compatible endpoint for AI recaps (empty = the
+  // local non-AI fallback). The key stays on-device and is
+  // never logged or exported.
+  static const episodeRecapCacheJson = SettingKey<String>(
+    'episodeRecapCacheJson',
+    '',
+    group: SettingGroup.misc,
+  );
+  static const aiRecapEndpoint = SettingKey<String>(
+    'aiRecapEndpoint',
+    '',
+    group: SettingGroup.misc,
+  );
+  static const aiRecapApiKey = SettingKey<String>(
+    'aiRecapApiKey',
+    '',
+    group: SettingGroup.misc,
+  );
+  static const aiRecapModel = SettingKey<String>(
+    'aiRecapModel',
+    '',
+    group: SettingGroup.misc,
+  );
+
+  // B303: followed persons (voice actors / staff) with
+  // their known subject-id snapshot, plus the launch
+  // new-work check throttle stamp.
+  static const personFollowsJson = SettingKey<String>(
+    'personFollowsJson',
+    '',
+    group: SettingGroup.misc,
+  );
+  static const personFollowLastCheckMs = SettingKey<int>(
+    'personFollowLastCheckMs',
+    0,
+    group: SettingGroup.misc,
+  );
+
+  // B305: player gesture map (JSON; empty = legacy
+  // double-tap / long-press / vertical behavior) and its
+  // seek step, subtitle imported-font selection (shares
+  // the novel font catalog + storage), and screenshot
+  // watermark style (off by default).
+  static const playerGestureMapJson = SettingKey<String>(
+    'playerGestureMapJson',
+    '',
+    group: SettingGroup.player,
+  );
+  static const playerGestureSeekSeconds = SettingKey<int>(
+    'playerGestureSeekSeconds',
+    10,
+    group: SettingGroup.player,
+  );
+  static const subtitleFontFamily = SettingKey<String>(
+    'subtitleFontFamily',
+    '',
+    group: SettingGroup.player,
+  );
+  static const screenshotWatermarkEnabled = SettingKey<bool>(
+    'screenshotWatermarkEnabled',
+    false,
+    group: SettingGroup.player,
+  );
+  static const screenshotWatermarkShowApp = SettingKey<bool>(
+    'screenshotWatermarkShowApp',
+    true,
+    group: SettingGroup.player,
+  );
+  static const screenshotWatermarkShowWork = SettingKey<bool>(
+    'screenshotWatermarkShowWork',
+    true,
+    group: SettingGroup.player,
+  );
+  static const screenshotWatermarkShowTime = SettingKey<bool>(
+    'screenshotWatermarkShowTime',
+    false,
+    group: SettingGroup.player,
+  );
+  static const screenshotWatermarkCorner = SettingKey<String>(
+    'screenshotWatermarkCorner',
+    'bottomRight',
+    group: SettingGroup.player,
+  );
+  static const screenshotWatermarkOpacity = SettingKey<double>(
+    'screenshotWatermarkOpacity',
+    0.85,
+    group: SettingGroup.player,
+  );
+
+  // B306: accessibility (high contrast, reduce motion;
+  // font scale reuses textScaleFactor) and the player
+  // voice-control entry toggle.
+  static const a11yHighContrast = SettingKey<bool>(
+    'a11yHighContrast',
+    false,
+    group: SettingGroup.interface,
+  );
+  static const a11yReduceMotion = SettingKey<bool>(
+    'a11yReduceMotion',
+    false,
+    group: SettingGroup.interface,
+  );
+  static const voiceControlEnabled = SettingKey<bool>(
+    'voiceControlEnabled',
+    true,
+    group: SettingGroup.player,
+  );
+
+  // B307: platform companions. Android Auto / Wear default
+  // on like the media session they ride on (they only
+  // surface when a car/watch connects); desktop
+  // multi-window only adds a menu entry.
+  static const androidAutoEnabled = SettingKey<bool>(
+    'androidAutoEnabled',
+    true,
+    group: SettingGroup.misc,
+  );
+  static const wearCompanionEnabled = SettingKey<bool>(
+    'wearCompanionEnabled',
+    true,
+    group: SettingGroup.misc,
+  );
+  static const desktopMultiWindowEnabled = SettingKey<bool>(
+    'desktopMultiWindowEnabled',
+    true,
+    group: SettingGroup.misc,
+  );
+
   static final List<SettingKey<Object?>> all = [
+    androidAutoEnabled,
+    wearCompanionEnabled,
+    desktopMultiWindowEnabled,
+    a11yHighContrast,
+    a11yReduceMotion,
+    voiceControlEnabled,
+    playerGestureMapJson,
+    playerGestureSeekSeconds,
+    subtitleFontFamily,
+    screenshotWatermarkEnabled,
+    screenshotWatermarkShowApp,
+    screenshotWatermarkShowWork,
+    screenshotWatermarkShowTime,
+    screenshotWatermarkCorner,
+    screenshotWatermarkOpacity,
+    episodeRecapCacheJson,
+    aiRecapEndpoint,
+    aiRecapApiKey,
+    aiRecapModel,
+    personFollowsJson,
+    personFollowLastCheckMs,
+    localPosterWallEnabled,
+    localPosterCacheJson,
+    nasVideoServersJson,
+    clipboardLinkPromptEnabled,
+    clipboardLinkLastFingerprint,
     voiceEnhanceEnabled,
     subtitleOverlayEnabled,
     appIconVariant,
@@ -2572,6 +2776,8 @@ class SettingsKeys {
     homeSectionsJson,
     localVideoLibraryJson,
     syncRollbackJson,
+    appLockGraceMinutes,
+    trafficStatsJson,
   ];
 
   static List<SettingKey<Object?>> byGroup(SettingGroup group) {

@@ -121,7 +121,51 @@ List<LocalChapter> splitTxtChapters(String text, {String fallbackTitle = '正文
       chapters.add((title: fallbackTitle, text: body));
     }
   }
+  // Batch 300 (#1): a heading-less book used to land as
+  // one giant chapter; split long single-chapter text by
+  // length at paragraph boundaries so progress, bookmarks
+  // and TTS chunking stay usable.
+  if (chapters.length == 1 && chapters.single.text.length > 12000) {
+    return splitLongChapter(chapters.single.text);
+  }
   return chapters;
+}
+
+/// Split one long chapter into ~8000-character parts at
+/// paragraph boundaries (never mid-paragraph unless a
+/// single paragraph exceeds the part size).
+List<LocalChapter> splitLongChapter(String text, {int partSize = 8000}) {
+  final paragraphs = text.split('\n');
+  final parts = <String>[];
+  final buf = StringBuffer();
+  void flushPart() {
+    final body = buf.toString().trim();
+    if (body.isNotEmpty) parts.add(body);
+    buf.clear();
+  }
+
+  for (final paragraph in paragraphs) {
+    if (buf.length > 0 && buf.length + paragraph.length > partSize) {
+      flushPart();
+    }
+    if (paragraph.length > partSize) {
+      flushPart();
+      for (var i = 0; i < paragraph.length; i += partSize) {
+        final end = i + partSize > paragraph.length
+            ? paragraph.length
+            : i + partSize;
+        parts.add(paragraph.substring(i, end));
+      }
+      continue;
+    }
+    buf.writeln(paragraph);
+  }
+  flushPart();
+  if (parts.length <= 1) return [(title: '正文', text: text.trim())];
+  return [
+    for (var i = 0; i < parts.length; i++)
+      (title: '第 ${i + 1} 部分', text: parts[i]),
+  ];
 }
 
 /// Parse an EPUB file's chapters in spine order: title

@@ -489,23 +489,59 @@ class _MangaDownloadsPageState extends State<MangaDownloadsPage> {
               ),
             ),
             for (final job in jobs)
-              ListTile(
-                dense: true,
-                title: Text(
-                  '${job.manga.title} · ${job.chapter.displayLabel}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+              if (job.status != MangaDownloadJobStatus.queued)
+                ListTile(
+                  dense: true,
+                  title: Text(
+                    '${job.manga.title} · ${job.chapter.displayLabel}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: job.status == MangaDownloadJobStatus.downloading
+                      ? LinearProgressIndicator(value: job.progress)
+                      : Text(_jobStatusLabel(job.status)),
                 ),
-                subtitle: job.status == MangaDownloadJobStatus.downloading
-                    ? LinearProgressIndicator(value: job.progress)
-                    : Text(_jobStatusLabel(job.status)),
-                trailing: job.status == MangaDownloadJobStatus.queued
-                    ? IconButton(
-                        icon: const Icon(AnikumoIcons.close_rounded),
-                        tooltip: S.t('取消'),
-                        onPressed: () => queue.cancelQueued(job),
-                      )
-                    : null,
+            // Batch 300 (#21): queued chapters drag-reorder
+            // and pin-to-front; running ones are untouched.
+            if (queue.queuedJobs.isNotEmpty)
+              ReorderableListView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: queue.queuedJobs.length,
+                onReorderItem: queue.reorderQueued,
+                itemBuilder: (context, index) {
+                  final job = queue.queuedJobs[index];
+                  return ListTile(
+                    key: ValueKey(job.key),
+                    dense: true,
+                    title: Text(
+                      '${job.manga.title} · ${job.chapter.displayLabel}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(_jobStatusLabel(job.status)),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          icon: const Icon(
+                            AnikumoIcons.vertical_align_top_rounded,
+                          ),
+                          tooltip: S.t('优先下载'),
+                          onPressed: index == 0
+                              ? null
+                              : () => queue.prioritize(job),
+                        ),
+                        IconButton(
+                          icon: const Icon(AnikumoIcons.close_rounded),
+                          tooltip: S.t('取消'),
+                          onPressed: () => queue.cancelQueued(job),
+                        ),
+                        const Icon(AnikumoIcons.drag_indicator_rounded),
+                      ],
+                    ),
+                  );
+                },
               ),
             const Divider(height: 1),
           ],

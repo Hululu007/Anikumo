@@ -4,6 +4,7 @@ class PlaybackInitParams {
   final String videoUrl;
   final int offset;
   final bool isLocalPlayback;
+  final bool privateStream;
   final VideoSourceFormat videoSourceFormat;
   final int bangumiId;
   final String pluginName;
@@ -34,6 +35,7 @@ class PlaybackInitParams {
     required this.episodeTitle,
     required this.referer,
     required this.currentRoad,
+    this.privateStream = false,
     this.videoSourceFormat = VideoSourceFormat.auto,
     this.pageUrl = '',
     this.sortNumber,

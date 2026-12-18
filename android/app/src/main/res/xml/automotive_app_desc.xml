@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Batch 307 (#14): Android Auto media app declaration.
+     Audio-only browse/playback through the existing
+     audio_service MediaBrowserService; no video surface
+     is offered to the car. -->
+<automotiveApp>
+    <uses name="media" />
+</automotiveApp>

@@ -10,6 +10,7 @@ import 'package:anikumo/modules/manga/manga_item.dart';
 import 'package:anikumo/services/manga/manga_image_pipeline.dart';
 import 'package:anikumo/services/manga/manga_trim.dart';
 import 'package:anikumo/bean/widget/anikumo_icons.dart';
+import 'package:anikumo/utils/title_text.dart';
 
 /// Shared building blocks for the manga zone's own visual language:
 /// taller covers, denser rails, status dots — deliberately distinct
@@ -437,7 +438,7 @@ class MangaRailCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  item.title,
+                  cleanTitleText(item.title),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodySmall?.copyWith(
@@ -503,7 +504,7 @@ class MangaListRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    item.title,
+                    cleanTitleText(item.title),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodyMedium?.copyWith(

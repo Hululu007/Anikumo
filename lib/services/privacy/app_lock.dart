@@ -4,6 +4,7 @@ import 'package:anikumo/services/i18n/app_strings.dart';
 import 'package:anikumo/services/logging/logger.dart';
 import 'package:anikumo/services/storage/settings_keys.dart';
 import 'package:anikumo/services/storage/storage.dart';
+import 'package:anikumo/services/ui/immersive_home.dart';
 
 /// Batch 275 (#46/#47): privacy gates.
 ///
@@ -24,6 +25,29 @@ abstract final class PrivacyGate {
     } catch (_) {
       return false;
     }
+  }
+
+  /// Batch 304 (#11): configurable grace — minutes in
+  /// the background before the lock asks again.
+  /// 0 = immediately, -1 = only at cold start.
+  static int get graceMinutes {
+    try {
+      return GStorage.getSetting(SettingsKeys.appLockGraceMinutes);
+    } catch (_) {
+      return 5;
+    }
+  }
+
+  /// Pure relock decision, unit-tested.
+  static bool shouldRelock({
+    required DateTime? backgroundedAt,
+    required DateTime now,
+    required int graceMinutes,
+  }) {
+    if (graceMinutes < 0) return false;
+    if (backgroundedAt == null) return graceMinutes == 0;
+    return now.difference(backgroundedAt) >=
+        Duration(minutes: graceMinutes);
   }
 
   static bool get guestMode {
@@ -70,9 +94,16 @@ class AppLockScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Scaffold(
-      body: Center(
+    // Batch 304 (#11): the lock screen wears the
+    // immersive dark theme like the rest of the app.
+    return Theme(
+      data: immersiveHomeTheme(Theme.of(context)),
+      child: Builder(
+        builder: (context) {
+          final theme = Theme.of(context);
+          return Scaffold(
+            backgroundColor: ImmersivePalette.background,
+            body: Center(
         child: Padding(
           padding: const EdgeInsets.all(32),
           child: Column(
@@ -101,9 +132,20 @@ class AppLockScreen extends StatelessWidget {
                 onPressed: onRetry,
                 child: Text(S.t('验证身份')),
               ),
+              const SizedBox(height: 16),
+              Text(
+                S.t('忘记设备密码时只能清除应用数据后重新设置，应用内没有后门'),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.outline,
+                ),
+                textAlign: TextAlign.center,
+              ),
             ],
           ),
         ),
+      ),
+          );
+        },
       ),
     );
   }
@@ -153,10 +195,12 @@ class _BiometricLockGateState extends State<BiometricLockGate>
     if (state == AppLifecycleState.paused) {
       _backgroundedAt = DateTime.now();
     } else if (state == AppLifecycleState.resumed && _active) {
-      final away = _backgroundedAt == null
-          ? Duration.zero
-          : DateTime.now().difference(_backgroundedAt!);
-      if (_unlocked && away >= const Duration(minutes: 5)) {
+      if (_unlocked &&
+          PrivacyGate.shouldRelock(
+            backgroundedAt: _backgroundedAt,
+            now: DateTime.now(),
+            graceMinutes: PrivacyGate.graceMinutes,
+          )) {
         setState(() => _unlocked = false);
         _prompt();
       }

@@ -5,6 +5,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:anikumo/modules/history/history_sync.dart';
 import 'package:anikumo/modules/danmaku/danmaku_shield_sync.dart';
 import 'package:anikumo/services/storage/storage.dart';
+import 'package:anikumo/services/profile/app_profiles.dart';
 import 'package:anikumo/services/logging/logger.dart';
 import 'package:anikumo/modules/collect/collect_module.dart';
 import 'package:anikumo/modules/collect/collect_change_module.dart';
@@ -250,7 +251,8 @@ class WebDav {
 
   Future<void> _updateBox(String boxName) async {
     var directory = await getApplicationSupportDirectory();
-    final localFilePath = '${directory.path}/hive/$boxName.hive';
+    final localFilePath =
+        '${directory.path}/hive/${AppProfiles.boxName(boxName)}.hive';
     final tempFilePath = '${webDavLocalTempDirectory.path}/$boxName.tmp';
     final webDavPath = '$_syncRootPath/$boxName.tmp';
     await File(localFilePath).copy(tempFilePath);

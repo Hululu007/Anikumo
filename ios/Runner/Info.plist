@@ -43,6 +43,8 @@
 		</array>
 		<key>LSRequiresIPhoneOS</key>
 		<true/>
+		<key>NSLocalNetworkUsageDescription</key>
+		<string>Anikumo accesses your local network to browse and play media from your NAS.</string>
 		<key>NSAppTransportSecurity</key>
 		<dict>
 			<key>NSAllowsArbitraryLoads</key>

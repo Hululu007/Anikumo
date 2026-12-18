@@ -35,6 +35,9 @@ import 'package:anikumo/services/ui/app_extras.dart';
 import 'package:anikumo/services/storage/storage.dart';
 import 'package:anikumo/utils/constants.dart';
 import 'package:anikumo/bean/widget/anikumo_icons.dart';
+import 'package:anikumo/utils/title_text.dart';
+import 'package:anikumo/services/ui/immersive_home.dart';
+import 'package:anikumo/pages/popular/immersive_home_widgets.dart';
 
 /// Batch 97: pull-to-refresh on the manga home tab bumps
 /// this tick; the per-source sections and the 猜你喜欢 rail
@@ -233,7 +236,12 @@ class _MangaMainPageState extends State<MangaMainPage>
     // ticker also freezes its AnimatedOpacity controller, so the
     // outgoing tab could never fade out (found on device: all
     // visited tabs stayed painted and switching looked dead).
-    return Scaffold(
+    // Batch 302: the manga zone wears the same immersive
+    // poster-flow treatment as the anime zone.
+    return Theme(
+      data: immersiveHomeTheme(Theme.of(context)),
+      child: Scaffold(
+        backgroundColor: ImmersivePalette.background,
       // Batch 260: the user center sits in a fixed
       // app-bar strip — the same always-fixed masthead
       // arrangement as the anime/film zones. Two floating
@@ -305,6 +313,7 @@ class _MangaMainPageState extends State<MangaMainPage>
             label: S.t('设置'),
           ),
         ],
+      ),
       ),
     );
   }
@@ -393,6 +402,49 @@ class _MangaHomeTabState extends State<MangaHomeTab> {
     });
   }
 
+  /// Batch 302: scheme-1 hero for the manga home —
+  /// most recent continue entry, else the
+  /// latest-updated head, else the old featured banner.
+  Widget _immersiveHero(List<MangaProgress> progress) {
+    final pick = immersiveZoneHeroPick(progress.length, _updated.length);
+    if (pick.continueIndex >= 0) {
+      final entry = progress[pick.continueIndex];
+      final item = MangaItem(
+        id: entry.mangaId,
+        title: entry.mangaTitle,
+        description: '',
+        coverUrl: entry.coverUrl,
+        author: '',
+        status: '',
+        year: null,
+        tags: const [],
+        source: entry.mangaSource,
+      );
+      return ImmersiveHero(
+        title: cleanTitleText(entry.mangaTitle),
+        coverUrl: entry.coverUrl,
+        kicker: S.t('继续阅读'),
+        meta: entry.chapterLabel,
+        actionLabel: S.t('继续阅读'),
+        onPrimary: () => _openDetail(item),
+        currentZone: AppZone.manga,
+      );
+    }
+    if (pick.hotIndex >= 0) {
+      final item = _updated[pick.hotIndex];
+      return ImmersiveHero(
+        title: cleanTitleText(item.title),
+        coverUrl: item.coverUrl,
+        kicker: S.t('最新更新'),
+        meta: item.author,
+        actionLabel: S.t('开始阅读'),
+        onPrimary: () => _openDetail(item),
+        currentZone: AppZone.manga,
+      );
+    }
+    return _FeaturedBanner(onOpen: _openDetail);
+  }
+
   /// Batch 104: the source band slivers — the active
   /// source's band first (it is the one the user works
   /// with), then the rest in install order, capped at
@@ -474,8 +526,10 @@ class _MangaHomeTabState extends State<MangaHomeTab> {
                 ],
               ),
             ),
-            // ── featured banner (batch 38) ──────────────────
-            SliverToBoxAdapter(child: _FeaturedBanner(onOpen: _openDetail)),
+            // ── Batch 302 immersive hero (continue first,
+            // else latest-updated head); the featured
+            // banner remains the empty-state fallback.
+            SliverToBoxAdapter(child: _immersiveHero(progress)),
             // ── history card ────────────────────────────────
             SliverToBoxAdapter(
               child: FadeSlideIn(

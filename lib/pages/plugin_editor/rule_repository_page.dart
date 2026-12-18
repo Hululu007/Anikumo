@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:anikumo/bean/dialog/dialog_helper.dart';
 import 'package:anikumo/plugins/plugins.dart';
 import 'package:anikumo/plugins/plugins_controller.dart';
+import 'package:anikumo/services/plugin/rule_market.dart';
 import 'package:anikumo/services/plugin/rule_repository.dart';
 import 'package:anikumo/services/storage/storage.dart';
 import 'package:anikumo/utils/error_message.dart';
@@ -42,12 +43,43 @@ class _RuleRepositoryPageState extends State<RuleRepositoryPage> {
   String? _error;
   String _progress = '';
 
+  // Batch 303 (#6): market preset metadata, loaded
+  // lazily; a preset that fails shows its classified
+  // error instead of counts.
+  final Map<String, RuleMarketMeta> _marketMeta = {};
+  final Map<String, String> _marketError = {};
+
   @override
   void initState() {
     super.initState();
     if (_address.text.trim().isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _load());
     }
+    _loadMarketMeta();
+  }
+
+  Future<void> _loadMarketMeta() async {
+    for (final preset in kRuleMarketPresets) {
+      final base = preset.base;
+      if (base == null) continue;
+      try {
+        final catalog = await RuleRepository.fetchCatalog(base);
+        if (!mounted) return;
+        setState(() => _marketMeta[preset.name] = ruleMarketMetaOf(catalog));
+      } catch (e) {
+        if (!mounted) return;
+        setState(
+          () => _marketError[preset.name] = e is RuleRepositoryException
+              ? e.message
+              : friendlyError(e),
+        );
+      }
+    }
+  }
+
+  void _openPreset(RuleMarketPreset preset) {
+    _address.text = preset.address;
+    _load();
   }
 
   @override
@@ -174,6 +206,46 @@ class _RuleRepositoryPageState extends State<RuleRepositoryPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      Text(
+                        S.t('规则市场'),
+                        style: theme.textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 8),
+                      for (final preset in kRuleMarketPresets) ...[
+                        Card(
+                          margin: EdgeInsets.zero,
+                          child: ListTile(
+                            title: Text(preset.name),
+                            subtitle: Text(
+                              [
+                                S.t(preset.description),
+                                if (_marketMeta[preset.name] != null)
+                                  S.f('共 {} 条规则', [
+                                    _marketMeta[preset.name]!.ruleCount,
+                                  ]),
+                                if ((_marketMeta[preset.name]?.latestUpdate ??
+                                        0) >
+                                    0)
+                                  S.f('最近更新 {}', [
+                                    ruleMarketDateLabel(
+                                      _marketMeta[preset.name]!.latestUpdate,
+                                    ),
+                                  ]),
+                                if (_marketError[preset.name] != null)
+                                  _marketError[preset.name]!,
+                              ].join(' · '),
+                            ),
+                            trailing: const Icon(
+                              AnikumoIcons.chevron_right_rounded,
+                              size: 18,
+                            ),
+                            onTap: _loading ? null : () => _openPreset(preset),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+                      const SizedBox(height: 4),
                       Text(
                         S.t('仓库是一个集中存放规则文件的地址。填入后这里会列出仓库里的全部规则，勾选即可批量导入，不必再一条条添加。'),
                         style: theme.textTheme.bodyMedium

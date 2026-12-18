@@ -128,6 +128,11 @@ bool miniPlayerArgsMatch(VideoPlaybackArgs a, VideoPlaybackArgs b) {
   return switch ((a, b)) {
     (OnlineVideoPlaybackArgs x, OnlineVideoPlaybackArgs y) =>
       x.plugin.name == y.plugin.name,
+    // A new private playlist owns a new relay. Only expanding the actual
+    // mini session may reuse it, not reopening the same file from the library.
+    (OfflineVideoPlaybackArgs x, OfflineVideoPlaybackArgs y)
+        when x.privateStream || y.privateStream =>
+      identical(x, y),
     (OfflineVideoPlaybackArgs x, OfflineVideoPlaybackArgs y) =>
       x.pluginName == y.pluginName,
     _ => false,

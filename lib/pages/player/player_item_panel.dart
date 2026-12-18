@@ -15,6 +15,8 @@ import 'package:anikumo/bean/widget/embedded_native_control_area.dart';
 import 'package:anikumo/pages/player/player_panel_hold.dart';
 import 'package:anikumo/pages/player/play_queue_sheet.dart';
 import 'package:anikumo/pages/player/player_track_sheets.dart';
+import 'package:anikumo/pages/player/voice_control_sheet.dart';
+import 'package:anikumo/services/player/voice_command.dart';
 import 'package:anikumo/services/player/danmaku_heatmap.dart';
 import 'package:anikumo/pages/player/pip_settings_sheet.dart';
 import 'package:anikumo/services/player/pip_utils.dart';
@@ -629,6 +631,21 @@ class _PlayerItemPanelState extends State<PlayerItemPanel> {
       onUpdateDanmakuSpeed: playerController.updateDanmakuSpeed,
       onTimelineOffsetChanged:
           playerController.danmaku.clearAndInvalidateScheduledDanmakus,
+      // Batch 304 (#10): word cloud over this episode's
+      // loaded danmaku; entry times are source-timeline
+      // seconds, so re-apply the timeline offset on seek.
+      danmakuEntries: [
+        for (final list in playerController.danmaku.danDanmakus.values)
+          ...list,
+      ],
+      onSeekToSecond: (second) => playerController.seek(
+        Duration(
+          milliseconds:
+              ((second + playerController.danmaku.timelineOffsetSeconds) *
+                      1000)
+                  .round(),
+        ),
+      ),
     );
   }
 
@@ -742,6 +759,66 @@ class _PlayerItemPanelState extends State<PlayerItemPanel> {
         label: S.t('播放增强'),
       );
 
+  /// Batch 306 (#24): execute a parsed voice command
+  /// against the live player; returns the feedback
+  /// label the sheet shows.
+  Future<String> _runVoiceCommand(VoiceCommand command) async {
+    switch (command.type) {
+      case VoiceCommandType.play:
+        await playerController.play();
+        return S.t('已播放');
+      case VoiceCommandType.pause:
+        await playerController.pause();
+        return S.t('已暂停');
+      case VoiceCommandType.togglePlay:
+        await playerController.playOrPause();
+        return S.t('已切换播放状态');
+      case VoiceCommandType.seekForward:
+        final seconds = command.seconds ?? 30;
+        await playerController.seekBy(Duration(seconds: seconds));
+        return S.f('已快进 {} 秒', [seconds]);
+      case VoiceCommandType.seekBackward:
+        final seconds = command.seconds ?? 10;
+        await playerController.seekBy(Duration(seconds: -seconds));
+        return S.f('已快退 {} 秒', [seconds]);
+      case VoiceCommandType.nextEpisode:
+        widget.onNextEpisode();
+        return S.t('下一集');
+      case VoiceCommandType.previousEpisode:
+        final current = videoPageController.selectedEpisode.episode;
+        if (current <= 1) return S.t('已经是第一集');
+        await widget.changeEpisode(current - 1);
+        return S.t('上一集');
+      case VoiceCommandType.setSpeed:
+        final speed = command.speed ?? 1;
+        await widget.setPlaybackSpeed(speed);
+        return S.f('倍速 {}x', [speed]);
+      case VoiceCommandType.toggleDanmaku:
+        widget.handleDanmaku();
+        return playerController.danmaku.danmakuOn
+            ? S.t('弹幕已打开')
+            : S.t('弹幕已关闭');
+      case VoiceCommandType.toggleFullscreen:
+        widget.handleFullscreen();
+        return S.t('已切换全屏');
+      case VoiceCommandType.volumeUp:
+        final volume = (playerController.playback.volume + 10)
+            .clamp(0.0, 100.0);
+        await playerController.setVolume(volume);
+        return S.f('音量 {}', [volume.round()]);
+      case VoiceCommandType.volumeDown:
+        final volume = (playerController.playback.volume - 10)
+            .clamp(0.0, 100.0);
+        await playerController.setVolume(volume);
+        return S.f('音量 {}', [volume.round()]);
+      case VoiceCommandType.mute:
+        await playerController.toggleMute();
+        return S.t('已切换静音');
+      case VoiceCommandType.unknown:
+        return S.t('没听懂');
+    }
+  }
+
   Widget get _wideControls => Row(children: [
         if (isDesktop()) Expanded(child: _desktopDanmakuControls),
         if (!isDesktop()) ...[
@@ -776,6 +853,17 @@ class _PlayerItemPanelState extends State<PlayerItemPanel> {
           tooltip: S.t('视频比例'),
           items: _aspectRatioItems,
         ),
+        // Batch 306 (#24): voice control entry.
+        if (GStorage.getSetting(SettingsKeys.voiceControlEnabled))
+          IconButton(
+            color: Colors.white,
+            icon: const Icon(Icons.mic_rounded),
+            tooltip: S.t('语音控制'),
+            onPressed: () => VoiceControlSheet.show(
+              context,
+              onCommand: _runVoiceCommand,
+            ),
+          ),
         if (widget.onToggleSidePanel != null)
           IconButton(
             color: Colors.white,
@@ -1035,7 +1123,7 @@ class _PlayerItemPanelState extends State<PlayerItemPanel> {
                     onPressed: widget.showVideoInfo,
                     label: S.t('视频详情'),
                   ),
-                  AnikumoMenuItem(
+                  if (!playerController.isPrivateStream) AnikumoMenuItem(
                     onPressed: () {
                       // Renderers fetch the URL themselves: they cannot reach
                       // a file on this device or send the rule's Referer.
@@ -1060,7 +1148,7 @@ class _PlayerItemPanelState extends State<PlayerItemPanel> {
                     },
                     label: S.t('远程投屏'),
                   ),
-                  AnikumoMenuItem(
+                  if (!playerController.isPrivateStream) AnikumoMenuItem(
                     onPressed: playerController.launchExternalPlayer,
                     label: S.t('外部播放'),
                   ),

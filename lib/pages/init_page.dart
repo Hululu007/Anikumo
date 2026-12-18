@@ -24,6 +24,7 @@ import 'package:anikumo/services/backup/cloud_backup.dart';
 import 'package:anikumo/services/sync/auto_sync.dart';
 import 'package:anikumo/services/platform/home_widget_publisher.dart';
 import 'package:anikumo/services/notifications/update_notification_service.dart';
+import 'package:anikumo/services/social/person_follows.dart';
 import 'package:anikumo/services/collect/auto_archive.dart';
 import 'package:anikumo/services/player/resume_prompt.dart';
 import 'package:anikumo/services/storage/library_housekeeping.dart';
@@ -114,6 +115,14 @@ class _InitPageState extends State<InitPage> with WidgetsBindingObserver {
       Future<void>.delayed(
         const Duration(seconds: 10),
         () => UpdateNotificationService.runChecksIfEnabled(),
+      ),
+    );
+    // Batch 303 (#8): followed-person new-work check,
+    // same deferred pattern; throttled inside.
+    unawaited(
+      Future<void>.delayed(
+        const Duration(seconds: 12),
+        () => PersonFollowStore.checkNewWorks(),
       ),
     );
     // Batch 274 (#41): scheduled local backup, same

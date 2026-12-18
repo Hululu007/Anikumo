@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:anikumo/pages/compare/compare_entries.dart';
 import 'package:anikumo/pages/discover/work_qr_dialog.dart';
 import 'package:anikumo/bean/widget/companion_state_row.dart';
 import 'package:anikumo/bean/theme/violet_glass.dart';
@@ -386,14 +387,17 @@ class _NovelDetailPageState extends State<NovelDetailPage> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    // Batch 302: captured theme must be the immersive
+    // one — the outer (light) theme painted dark text
+    // on the dark page.
+    final theme = immersiveHomeTheme(Theme.of(context));
     final progress = _progress;
     final displayed = _descending ? _chapters.reversed.toList() : _chapters;
     // Batch 30: cap eagerly built rows (long web novels run
     // to thousands of chapters); the rest is one tap away.
     final visible = _showAllChapters ? displayed : displayed.take(300).toList();
-    // Batch 292: scheme-1 palette alignment only
-    // (dark base + warm accent); layout unchanged.
+    // Batch 302: full immersive treatment, same as
+    // the anime detail page.
     return Theme(
       data: immersiveHomeTheme(Theme.of(context)),
       child: Scaffold(
@@ -428,7 +432,7 @@ class _NovelDetailPageState extends State<NovelDetailPage> {
                         end: Alignment.bottomCenter,
                         colors: [
                           Colors.transparent,
-                          VioletGlass.background(context),
+                          ImmersivePalette.background,
                         ],
                         stops: const [0.45, 1],
                       ),
@@ -450,6 +454,27 @@ class _NovelDetailPageState extends State<NovelDetailPage> {
                               ),
                             ),
                             const Spacer(),
+                            // Batch 305 (#23): add to comparison.
+                            IconButton(
+                              tooltip: S.t('加入对比'),
+                              onPressed: () => addToCompare(
+                                context,
+                                compareEntryForNovel(
+                                  _item,
+                                  chapterCount: _chapters.length,
+                                  isFavorite: _isFavorite,
+                                  progressLabel: progress == null
+                                      ? ''
+                                      : S.f('读到 {}', [
+                                          progress.chapterTitle,
+                                        ]),
+                                ),
+                              ),
+                              icon: const Icon(
+                                AnikumoIcons.balance_rounded,
+                                color: Colors.white,
+                              ),
+                            ),
                             // Batch 297 (#24): share QR code.
                             IconButton(
                               tooltip: S.t('生成二维码'),

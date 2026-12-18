@@ -12,6 +12,8 @@ sealed class AnikumoDeepLink {
       }
       // Batch 298 (#9): the continue-watching widget tap.
       if (uri.host == 'continue') return const ContinueDeepLink();
+      // Batch 307 (#27): Siri / Shortcuts "open following".
+      if (uri.host == 'following') return const FollowingDeepLink();
       if (uri.host == 'search') {
         final query = uri.queryParameters['query']?.trim() ?? '';
         if (query.isNotEmpty) return SearchDeepLink(query);
@@ -37,4 +39,9 @@ final class SearchDeepLink extends AnikumoDeepLink {
 /// its own zone route (home-screen widget tap).
 final class ContinueDeepLink extends AnikumoDeepLink {
   const ContinueDeepLink();
+}
+
+/// Opens the following / collect page (Siri intent).
+final class FollowingDeepLink extends AnikumoDeepLink {
+  const FollowingDeepLink();
 }

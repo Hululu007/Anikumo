@@ -15,6 +15,10 @@
              android:name="io.flutter.embedding.android.EnableImpeller"
              android:value="false" 
         />
+        <!-- Batch 307 (#14): Android Auto media declaration. -->
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
         <!-- singleTask: links from other apps must not start a second activity
              on the shared audio_service engine. -->
         <activity
@@ -59,6 +63,14 @@
                 <data android:scheme="anikumo" android:host="search"/>
                 <!-- Batch 298 (#9): continue-watching widget tap. -->
                 <data android:scheme="anikumo" android:host="continue"/>
+            </intent-filter>
+            <!-- Batch 300 (#16): receive shared text/links
+                 from other apps. On the main activity only;
+                 icon aliases and deep links unaffected. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="text/plain"/>
             </intent-filter>
         </activity>
         <!-- Batch 298 (#19): launcher icon variants. Exactly

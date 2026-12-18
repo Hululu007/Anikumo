@@ -17,6 +17,8 @@ import 'package:anikumo/pages/manga/manga_module.dart';
 import 'package:anikumo/pages/novel/novel_module.dart';
 import 'package:anikumo/pages/liuguang/liuguang_module.dart';
 import 'package:anikumo/pages/local_video/local_video_module.dart';
+import 'package:anikumo/pages/social/social_module.dart';
+import 'package:anikumo/pages/insights/insights_module.dart';
 import 'package:anikumo/pages/profile/profile_module.dart';
 import 'package:anikumo/pages/route_error_page.dart';
 import 'package:anikumo/pages/search/search_module.dart';
@@ -105,7 +107,10 @@ final indexModule = createModule(
         '/error',
         child: (context, state) => Scaffold(
           appBar: AppBar(title: const Text('Anikumo')),
-          body: GeneralErrorWidget(title: S.t('初始化失败'), errMsg: S.t('请重新启动应用后再试。')),
+          body: GeneralErrorWidget(
+            title: S.t('初始化失败'),
+            errMsg: S.t('请重新启动应用后再试。'),
+          ),
         ),
       )
       ..module(tabModule)
@@ -132,6 +137,8 @@ final indexModule = createModule(
       ..module(novelModule)
       ..module(liuguangModule)
       ..module(localVideoModule)
+      ..module(socialModule)
+      ..module(insightsModule)
       ..module(profileModule);
   },
 );

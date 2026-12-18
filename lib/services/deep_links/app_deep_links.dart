@@ -55,6 +55,11 @@ class AppDeepLinks {
     }
   }
 
+  /// Batch 307 (#25): a desktop sibling instance launched
+  /// with --anikumo-route=<link> lands through the same
+  /// path as an OS-delivered link.
+  void receiveExternal(Uri uri) => _receive(uri);
+
   void _receive(Uri uri) {
     final link = AnikumoDeepLink.parse(uri);
     if (link == null) return;
@@ -105,6 +110,8 @@ class AppDeepLinks {
           return;
         }
         entries.first.open(navigator.context);
+      case FollowingDeepLink():
+        _push(session, '/collect/');
       case SearchDeepLink(:final query):
         final route = Uri(path: '/search/', queryParameters: {'query': query});
         _push(session, route.toString());

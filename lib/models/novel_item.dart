@@ -1,3 +1,4 @@
+import 'package:anikumo/utils/title_text.dart';
 /// Novel models for the 小说专区 (Legado book-source zone).
 ///
 /// Identity is source-scoped, exactly like the manga zone:
@@ -75,12 +76,12 @@ class NovelItem {
     if (url.isEmpty) return null;
     return NovelItem(
       bookUrl: url,
-      title: json['title']?.toString() ?? '',
-      author: json['author']?.toString() ?? '',
+      title: cleanTitleText(json['title']?.toString() ?? ''),
+      author: cleanTitleText(json['author']?.toString() ?? ''),
       coverUrl: json['coverUrl']?.toString() ?? '',
       intro: json['intro']?.toString() ?? '',
       kind: json['kind']?.toString() ?? '',
-      lastChapter: json['lastChapter']?.toString() ?? '',
+      lastChapter: cleanTitleText(json['lastChapter']?.toString() ?? ''),
       wordCount: json['wordCount']?.toString() ?? '',
       source: json['source']?.toString() ?? '',
       sourceName: json['sourceName']?.toString() ?? '',
@@ -112,7 +113,7 @@ class NovelChapter {
     final url = json['url']?.toString() ?? '';
     if (url.isEmpty) return null;
     return NovelChapter(
-      title: json['title']?.toString() ?? '',
+      title: cleanTitleText(json['title']?.toString() ?? ''),
       url: url,
       webView: json['webView'] == true,
     );

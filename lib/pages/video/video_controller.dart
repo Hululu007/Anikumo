@@ -139,6 +139,8 @@ abstract class _VideoPageController with Store implements Disposable {
   /// automatic danmaku, Bangumi comments, anime watch-history
   /// writes (progress goes to [_externalProgressSink]).
   bool isExternalPlayback = false;
+  bool _privateStream = false;
+  Future<void> Function()? _onExternalSessionClosed;
 
   ExternalPlaybackProgress? _externalProgressSink;
 
@@ -152,7 +154,7 @@ abstract class _VideoPageController with Store implements Disposable {
   ExternalReviewsLoader? externalReviewsLoader;
 
   /// Batch 208: external offline downloads' local paths,
-  /// keyed '<originalRoad>:<episodeNumber>'.
+  /// keyed `<originalRoad>:<episodeNumber>`.
   Map<String, String>? _externalLocalPaths;
 
   /// Batch 208: forwards a playback position tick to the
@@ -233,6 +235,8 @@ abstract class _VideoPageController with Store implements Disposable {
           onProgress: args.onProgress,
           offsetForEpisode: args.offsetForEpisode,
         );
+        _privateStream = args.externalPlayback && args.privateStream;
+        _onExternalSessionClosed = args.onSessionClosed;
     }
   }
 
@@ -316,7 +320,7 @@ abstract class _VideoPageController with Store implements Disposable {
     final preferredDisplayRoad =
         _offlineOriginalRoadToDisplayRoad[preferredOriginalRoad];
     final roadIndices = <int>[
-      if (preferredDisplayRoad != null) preferredDisplayRoad,
+      ?preferredDisplayRoad,
       for (var i = 0; i < roadList.length; i++)
         if (i != preferredDisplayRoad) i,
     ];
@@ -648,13 +652,17 @@ abstract class _VideoPageController with Store implements Disposable {
         ? offset
         : (externalOffset > 0 ? externalOffset : _savedHistoryOffset());
 
-    AnikumoLogger().i(
-        'VideoPageController: offline episode changed to ${resolvedEpisode.historyEpisodeNumber} (index: ${selection.episode}), path: $localPath');
+    if (!_privateStream) {
+      AnikumoLogger().i(
+        'VideoPageController: offline episode changed to ${resolvedEpisode.historyEpisodeNumber} (index: ${selection.episode}), path: $localPath',
+      );
+    }
 
     final params = PlaybackInitParams(
       videoUrl: localPath,
       offset: resolvedOffset,
-      isLocalPlayback: true,
+      isLocalPlayback: !_privateStream,
+      privateStream: _privateStream,
       bangumiId: bangumiItem.id,
       pluginName: _offlinePluginName,
       episode: resolvedEpisode.listIndex,
@@ -675,7 +683,7 @@ abstract class _VideoPageController with Store implements Disposable {
     if (session.isActive && initialized) {
       playingEpisode = selection;
       unawaited(_loadPlaybackDanmaku(playerController, params, session));
-      if (isExternalPlayback && _externalLocalPaths != null) {
+      if (!_privateStream && isExternalPlayback && _externalLocalPaths != null) {
         unawaited(_mountSiblingSubtitle(playerController, localPath));
       }
     } else if (session.isActive) {
@@ -1043,6 +1051,9 @@ abstract class _VideoPageController with Store implements Disposable {
   /// Real teardown for a controller the mini session adopted.
   void disposeAfterMini() {
     adoptedByMiniPlayer = false;
+    final closeExternalSession = _onExternalSessionClosed;
+    _onExternalSessionClosed = null;
+    if (closeExternalSession != null) unawaited(closeExternalSession());
     unawaited(fullscreen.close());
     _playbackSessions.cancel();
     _danmakuSessions.cancel();

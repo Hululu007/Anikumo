@@ -3,7 +3,14 @@ import 'dart:io';
 import 'package:audio_session/audio_session.dart';
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_service_mpris/audio_service_mpris.dart';
+import 'package:anikumo/services/cross_zone/cross_zone_library.dart';
+import 'package:anikumo/services/deep_links/anikumo_deep_link.dart';
+import 'package:anikumo/services/deep_links/app_deep_links.dart';
+import 'package:anikumo/services/i18n/app_strings.dart';
 import 'package:anikumo/services/logging/logger.dart';
+import 'package:anikumo/services/platform/platform_companions.dart';
+import 'package:anikumo/services/storage/safe_settings.dart';
+import 'package:anikumo/services/storage/storage.dart';
 import 'package:anikumo/services/network/proxy_aware_image_cache_manager.dart';
 import 'package:anikumo/utils/async_session.dart';
 
@@ -422,6 +429,104 @@ class _AnikumoAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> skipToPrevious() async {
     if (_onSkipToPrevious != null) {
       await _onSkipToPrevious!();
+    }
+  }
+
+  // Batch 307 (#14): Android Auto browse tree. The car
+  // sees continue-watching and favorites (audio-capable
+  // zones only); picking one opens that work on the phone
+  // through the deep-link path, after which the existing
+  // media-session controls (play/pause/next/previous)
+  // drive playback from the car. A cold-start, UI-less
+  // audio session is not claimed: without the phone UI
+  // there is no player to bind.
+  Map<String, List<CarMediaNode>>? _carTree;
+
+  Future<Map<String, List<CarMediaNode>>> _loadCarTree() async {
+    final continueEntries = <CompanionEntry>[];
+    try {
+      for (final entry in await CrossZoneLibrary.continueEntries()) {
+        continueEntries.add(
+          CompanionEntry(
+            id: entry.bangumiItem != null
+                ? 'bangumi-${entry.bangumiItem!.id}'
+                : '${entry.zone}-${entry.title}',
+            title: entry.title,
+            subtitle: entry.subtitle,
+            zone: entry.zone,
+            coverUrl: entry.coverUrl,
+            deepLink: entry.bangumiItem != null
+                ? 'anikumo://bangumi/${entry.bangumiItem!.id}'
+                : 'anikumo://continue',
+          ),
+        );
+      }
+    } catch (_) {}
+    final favorites = <CompanionEntry>[];
+    try {
+      final collected = GStorage.collectibles.values
+          .where((c) => c.type == 1 || c.type == 2)
+          .toList()
+        ..sort((a, b) => b.time.compareTo(a.time));
+      for (final c in collected.take(24)) {
+        final item = c.bangumiItem;
+        favorites.add(
+          CompanionEntry(
+            id: 'bangumi-${item.id}',
+            title: item.nameCn.isNotEmpty ? item.nameCn : item.name,
+            subtitle: '',
+            zone: 'anime',
+            coverUrl: item.images['common'] ?? '',
+            deepLink: 'anikumo://bangumi/${item.id}',
+          ),
+        );
+      }
+    } catch (_) {}
+    return CarMediaTree.build(
+      continueEntries: continueEntries,
+      favorites: favorites,
+      continueLabel: S.t('继续观看'),
+      favoritesLabel: S.t('我的收藏'),
+    );
+  }
+
+  @override
+  Future<List<MediaItem>> getChildren(
+    String parentMediaId, [
+    Map<String, dynamic>? options,
+  ]) async {
+    if (!readSettingOrDefault(SettingsKeys.androidAutoEnabled)) {
+      return const [];
+    }
+    final tree = _carTree = await _loadCarTree();
+    final nodes = tree[parentMediaId] ?? const <CarMediaNode>[];
+    return [
+      for (final node in nodes)
+        MediaItem(
+          id: node.id,
+          title: node.title,
+          album: node.subtitle.isEmpty ? null : node.subtitle,
+          artUri: node.coverUrl.isEmpty
+              ? null
+              : Uri.tryParse(node.coverUrl),
+          playable: node.playable,
+          extras: {'browsable': node.browsable},
+        ),
+    ];
+  }
+
+  @override
+  Future<void> playFromMediaId(
+    String mediaId, [
+    Map<String, dynamic>? extras,
+  ]) async {
+    if (!readSettingOrDefault(SettingsKeys.androidAutoEnabled)) return;
+    final tree = _carTree ??= await _loadCarTree();
+    final node = CarMediaTree.findPlayable(tree, mediaId);
+    if (node == null) return;
+    final link = AnikumoDeepLink.parse(Uri.parse(node.deepLink));
+    if (link != null) {
+      await AppDeepLinks().openParsedLink(link);
     }
   }
 }

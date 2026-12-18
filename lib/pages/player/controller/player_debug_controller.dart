@@ -50,15 +50,18 @@ abstract class _PlayerDebugController with Store {
     Player player, {
     required bool Function(Player player) isCurrentPlayer,
     required bool playerDebugMode,
+    bool privateStream = false,
   }) async {
     await playerLogSubscription?.cancel();
     if (!isCurrentPlayer(player)) return;
-    playerLogSubscription = player.stream.log.listen((event) {
-      playerLog.add(event.toString());
-      if (playerDebugMode) {
-        AnikumoLogger().i("MPV: ${event.toString()}", forceLog: true);
-      }
-    });
+    playerLogSubscription = privateStream
+        ? null
+        : player.stream.log.listen((event) {
+            playerLog.add(event.toString());
+            if (playerDebugMode) {
+              AnikumoLogger().i("MPV: ${event.toString()}", forceLog: true);
+            }
+          });
     await playerWidthSubscription?.cancel();
     if (!isCurrentPlayer(player)) return;
     playerWidthSubscription = player.stream.width.listen((event) {
@@ -81,9 +84,12 @@ abstract class _PlayerDebugController with Store {
     });
     await playerPlaylistSubscription?.cancel();
     if (!isCurrentPlayer(player)) return;
-    playerPlaylistSubscription = player.stream.playlist.listen((event) {
-      playerPlaylist = event.toString();
-    });
+    playerPlaylist = '';
+    playerPlaylistSubscription = privateStream
+        ? null
+        : player.stream.playlist.listen((event) {
+            playerPlaylist = event.toString();
+          });
     await playerTracksSubscription?.cancel();
     if (!isCurrentPlayer(player)) return;
     playerTracksSubscription = player.stream.track.listen((event) {

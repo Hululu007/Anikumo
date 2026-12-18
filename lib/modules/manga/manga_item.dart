@@ -7,6 +7,7 @@
 // i18n string layer; parsing itself stays untouched.)
 
 import 'package:anikumo/services/i18n/app_strings.dart';
+import 'package:anikumo/utils/title_text.dart';
 
 /// Picks a display string from a MangaDex localized text map,
 /// preferring Simplified Chinese, then Traditional, English,
@@ -129,10 +130,10 @@ class MangaItem {
   factory MangaItem.fromSnapshot(Map<String, dynamic> json) {
     return MangaItem(
       id: json['id'] as String? ?? '',
-      title: json['title'] as String? ?? '',
+      title: cleanTitleText(json['title'] as String? ?? ''),
       description: json['description'] as String? ?? '',
       coverUrl: json['coverUrl'] as String? ?? '',
-      author: json['author'] as String? ?? '',
+      author: cleanTitleText(json['author'] as String? ?? ''),
       status: json['status'] as String? ?? '',
       year: (json['year'] as num?)?.toInt(),
       tags: (json['tags'] as List?)?.whereType<String>().toList() ??

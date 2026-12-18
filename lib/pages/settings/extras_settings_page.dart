@@ -19,6 +19,7 @@ import 'package:anikumo/services/anime/anime_features.dart';
 import 'package:anikumo/services/i18n/app_strings.dart';
 import 'package:anikumo/services/manga/manga_downloads.dart';
 import 'package:anikumo/services/notifications/update_notification_service.dart';
+import 'package:anikumo/services/platform/platform_companions.dart';
 import 'package:anikumo/services/manga/manga_library.dart';
 import 'package:anikumo/services/storage/storage.dart';
 import 'package:anikumo/bean/settings/theme_provider.dart';
@@ -351,9 +352,159 @@ class _ExtrasSettingsPageState extends State<ExtrasSettingsPage> {
               ),
             ],
           ),
+          // Batch 306 (#13): accessibility. Font scale
+          // lives in the 显示 section above (same
+          // textScaleFactor); these two complete the set.
+          SettingsSection(
+            title: Text(S.t('无障碍')),
+            tiles: [
+              SettingsTile.switchTile(
+                leading: Icons.contrast_rounded,
+                title: Text(S.t('高对比度')),
+                description: Text(S.t('文字与背景对比拉满，深色沉浸页同步生效')),
+                initialValue: readSettingOrDefault(
+                  SettingsKeys.a11yHighContrast,
+                ),
+                onToggle: (value) async {
+                  await GStorage.putSetting(
+                    SettingsKeys.a11yHighContrast,
+                    value ??
+                        !readSettingOrDefault(
+                          SettingsKeys.a11yHighContrast,
+                        ),
+                  );
+                  if (mounted) setState(() {});
+                },
+              ),
+              SettingsTile.switchTile(
+                leading: Icons.motion_photos_off_rounded,
+                title: Text(S.t('减少动画')),
+                description: Text(S.t('关闭页面过渡与轨道动画，读屏与眩晕敏感更友好')),
+                initialValue: readSettingOrDefault(
+                  SettingsKeys.a11yReduceMotion,
+                ),
+                onToggle: (value) async {
+                  await GStorage.putSetting(
+                    SettingsKeys.a11yReduceMotion,
+                    value ??
+                        !readSettingOrDefault(
+                          SettingsKeys.a11yReduceMotion,
+                        ),
+                  );
+                  if (mounted) setState(() {});
+                },
+              ),
+            ],
+          ),
+          // Batch 307 (#14/#25/#28): platform companions.
+          // Degradation boundaries are stated in the tile
+          // descriptions, not hidden.
+          SettingsSection(
+            title: Text(S.t('平台伴侣')),
+            tiles: [
+              SettingsTile.switchTile(
+                leading: Icons.directions_car_rounded,
+                title: Text(S.t('车载模式')),
+                description: Text(
+                  S.t('连接车机时可浏览继续观看与收藏并控制播放，只音频不视频'),
+                ),
+                initialValue: readSettingOrDefault(
+                  SettingsKeys.androidAutoEnabled,
+                ),
+                onToggle: (value) async {
+                  await GStorage.putSetting(
+                    SettingsKeys.androidAutoEnabled,
+                    value ??
+                        !readSettingOrDefault(
+                          SettingsKeys.androidAutoEnabled,
+                        ),
+                  );
+                  if (mounted) setState(() {});
+                },
+              ),
+              SettingsTile.switchTile(
+                leading: Icons.watch_rounded,
+                title: Text(S.t('手表伴侣')),
+                description: Text(
+                  S.t('播放控制与更新提醒同步到手表，无独立手表应用'),
+                ),
+                initialValue: readSettingOrDefault(
+                  SettingsKeys.wearCompanionEnabled,
+                ),
+                onToggle: (value) async {
+                  await GStorage.putSetting(
+                    SettingsKeys.wearCompanionEnabled,
+                    value ??
+                        !readSettingOrDefault(
+                          SettingsKeys.wearCompanionEnabled,
+                        ),
+                  );
+                  if (mounted) setState(() {});
+                },
+              ),
+              if (DesktopMultiWindow.supported)
+                SettingsTile.switchTile(
+                  leading: Icons.web_asset_rounded,
+                  title: Text(S.t('桌面多窗口')),
+                  description: Text(
+                    S.t('新窗口是独立实例，资料共用、播放状态不共享'),
+                  ),
+                  initialValue: readSettingOrDefault(
+                    SettingsKeys.desktopMultiWindowEnabled,
+                  ),
+                  onToggle: (value) async {
+                    await GStorage.putSetting(
+                      SettingsKeys.desktopMultiWindowEnabled,
+                      value ??
+                          !readSettingOrDefault(
+                            SettingsKeys.desktopMultiWindowEnabled,
+                          ),
+                    );
+                    if (mounted) setState(() {});
+                  },
+                ),
+              if (DesktopMultiWindow.supported &&
+                  readSettingOrDefault(
+                    SettingsKeys.desktopMultiWindowEnabled,
+                  ))
+                SettingsTile(
+                  leading: Icons.open_in_new_rounded,
+                  title: Text(S.t('在新窗口打开继续观看')),
+                  onPressed: (_) async {
+                    final ok = await DesktopMultiWindow.openWindow(
+                      Uri.parse('anikumo://continue'),
+                    );
+                    if (!ok && mounted) {
+                      AnikumoDialog.showToast(
+                        message: S.t('无法打开新窗口'),
+                      );
+                    }
+                  },
+                ),
+            ],
+          ),
           SettingsSection(
             title: Text(S.t('提醒')),
             tiles: [
+              // Batch 300 (#17): clipboard work-link prompt.
+              SettingsTile.switchTile(
+                leading: Icons.content_paste_rounded,
+                title: Text(S.t('剪贴板作品链接提示')),
+                description: Text(S.t('打开 App 时剪贴板里有作品链接就提示打开')),
+                initialValue: readSettingOrDefault(
+                  SettingsKeys.clipboardLinkPromptEnabled,
+                ),
+                onToggle: (value) async {
+                  await GStorage.putSetting(
+                    SettingsKeys.clipboardLinkPromptEnabled,
+                    value ??
+                        !readSettingOrDefault(
+                          SettingsKeys.clipboardLinkPromptEnabled,
+                        ),
+                  );
+                  if (mounted) setState(() {});
+                },
+              ),
               SettingsTile.switchTile(
                 leading: Icons.do_not_disturb_on_outlined,
                 title: Text(S.t('通知免打扰时段')),
@@ -517,6 +668,45 @@ class _ExtrasSettingsPageState extends State<ExtrasSettingsPage> {
                   await GStorage.putSetting(
                     SettingsKeys.appLockEnabled,
                     enable,
+                  );
+                  if (mounted) setState(() {});
+                },
+              ),
+              // Batch 304 (#11): how long the app may stay
+              // in the background before the lock asks again.
+              SettingsTile(
+                leading: AnikumoIcons.timer_rounded,
+                title: Text(S.t('免锁时长')),
+                description: Text(S.t('切到后台超过这个时长，回来要重新解锁')),
+                trailing: Text(switch (PrivacyGate.graceMinutes) {
+                  0 => S.t('立即锁定'),
+                  -1 => S.t('仅冷启动'),
+                  final minutes => S.f('{} 分钟', [minutes]),
+                }),
+                onPressed: (context) async {
+                  final picked = await AnikumoDialog.show<int>(
+                    builder: (dialogContext) => SimpleDialog(
+                      title: Text(S.t('免锁时长')),
+                      children: [
+                        for (final option in const [0, 1, 5, 15, 30, -1])
+                          SimpleDialogOption(
+                            onPressed: () => AnikumoDialog.dismiss(
+                              context: dialogContext,
+                              popWith: option,
+                            ),
+                            child: Text(switch (option) {
+                              0 => S.t('立即锁定'),
+                              -1 => S.t('仅冷启动'),
+                              _ => S.f('{} 分钟', [option]),
+                            }),
+                          ),
+                      ],
+                    ),
+                  );
+                  if (picked == null) return;
+                  await GStorage.putSetting(
+                    SettingsKeys.appLockGraceMinutes,
+                    picked,
                   );
                   if (mounted) setState(() {});
                 },

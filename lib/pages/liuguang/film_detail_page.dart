@@ -4,6 +4,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:liuguang_core/liuguang_core.dart';
+import 'package:anikumo/pages/compare/compare_entries.dart';
 import 'package:anikumo/pages/discover/work_qr_dialog.dart';
 import 'package:anikumo/bean/dialog/dialog.dart';
 import 'package:anikumo/bean/widget/anikumo_icons.dart';
@@ -22,7 +23,9 @@ import 'package:anikumo/services/liuguang/tvmaze_covers.dart';
 import 'package:anikumo/services/liuguang/video_engine.dart';
 import 'package:anikumo/services/liuguang/film_probes.dart';
 import 'package:anikumo/services/liuguang/film_features.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:anikumo/services/tmdb/tmdb_catalog.dart';
+import 'package:anikumo/services/tmdb/tmdb_videos.dart';
 import 'package:anikumo/services/i18n/app_strings.dart';
 import 'package:anikumo/services/i18n/film_vocab_i18n.dart';
 import 'package:anikumo/services/ui/immersive_home.dart';
@@ -89,6 +92,11 @@ class _FilmDetailPageState extends State<FilmDetailPage>
   /// rail — empty until (and unless) the enrichment
   /// resolves a TMDB id.
   List<TmdbCatalogEntry> _similar = const [];
+
+  /// Batch 305 (#18): TMDB trailers for the 预告片 rail —
+  /// empty until (and unless) the enrichment resolves a
+  /// TMDB id with videos; no rail at all when empty.
+  List<TmdbVideo> _trailers = const [];
 
   /// Batch 244: TMDB episode names by episode number,
   /// once resolved (series only).
@@ -194,6 +202,14 @@ class _FilmDetailPageState extends State<FilmDetailPage>
           ).then((works) {
             if (mounted && works.isNotEmpty) {
               setState(() => _similar = works);
+            }
+          }).ignore();
+          TmdbVideosService.videos(
+            tmdbId: enrichment.tmdbId,
+            isSeries: enrichment.isSeries,
+          ).then((videos) {
+            if (mounted && videos.isNotEmpty) {
+              setState(() => _trailers = videos);
             }
           }).ignore();
         }
@@ -620,6 +636,120 @@ class _FilmDetailPageState extends State<FilmDetailPage>
   /// row — visible only when the relevant account is
   /// connected and the work's id on that service is
   /// known.
+  /// Batch 305 (#18): the TMDB trailers rail. Taps open
+  /// the watch page externally — the label under each
+  /// card says so, since the in-app player cannot take
+  /// these hosted streams directly.
+  Widget _trailerRail(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+            child: Text(
+              S.t('预告片'),
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          SizedBox(
+            height: 168,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              itemCount: _trailers.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 12),
+              itemBuilder: (context, index) {
+                final video = _trailers[index];
+                return GestureDetector(
+                  onTap: () => launchUrl(
+                    Uri.parse(video.watchUrl),
+                    mode: LaunchMode.externalApplication,
+                  ),
+                  child: SizedBox(
+                    width: 176,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              if (video.thumbnailUrl.isEmpty)
+                                Container(
+                                  width: 176,
+                                  height: 99,
+                                  color:
+                                      theme.colorScheme.surfaceContainerHigh,
+                                )
+                              else
+                                CachedNetworkImage(
+                                  imageUrl: video.thumbnailUrl,
+                                  width: 176,
+                                  height: 99,
+                                  fit: BoxFit.cover,
+                                  errorWidget: (_, _, _) => Container(
+                                    width: 176,
+                                    height: 99,
+                                    color: theme
+                                        .colorScheme.surfaceContainerHigh,
+                                  ),
+                                ),
+                              Container(
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.45),
+                                  shape: BoxShape.circle,
+                                ),
+                                padding: const EdgeInsets.all(8),
+                                child: const Icon(
+                                  AnikumoIcons.play_arrow_rounded,
+                                  color: Colors.white,
+                                  size: 22,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          video.name.isEmpty ? video.type : video.name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Text(
+                          [
+                            video.type,
+                            video.site,
+                            if (video.publishedDate.isNotEmpty)
+                              video.publishedDate,
+                            S.t('外部打开'),
+                          ].join(' · '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: theme.colorScheme.outline,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   /// Batch 272 (#34): the TMDB similar-works rail.
   Widget _similarRail(BuildContext context) {
     final theme = Theme.of(context);
@@ -1020,6 +1150,20 @@ class _FilmDetailPageState extends State<FilmDetailPage>
               ),
               flexibleSpace: FlexibleSpaceBar(background: _header(context)),
               actions: [
+                // Batch 305 (#23): add to comparison.
+                IconButton(
+                  tooltip: S.t('加入对比'),
+                  icon: const Icon(AnikumoIcons.balance_rounded),
+                  onPressed: () => addToCompare(
+                    context,
+                    compareEntryForFilm(
+                      _item,
+                      isFavorite: _favorite,
+                      progressLabel: _resume == null ? '' : _resumeLabel(),
+                      displayScore: _displayScore?.score,
+                    ),
+                  ),
+                ),
                 // Batch 297 (#24): share QR code.
                 IconButton(
                   tooltip: S.t('生成二维码'),
@@ -1067,6 +1211,9 @@ class _FilmDetailPageState extends State<FilmDetailPage>
             // Batch 272 (#34): 相似推荐 — TMDB's similarity
             // graph. Entries are metadata only, so a tap
             // searches the title across the film sources.
+            // Batch 305 (#18): TMDB trailers, when any.
+            if (_trailers.isNotEmpty)
+              SliverToBoxAdapter(child: _trailerRail(context)),
             if (_similar.isNotEmpty)
               SliverToBoxAdapter(child: _similarRail(context)),
           ],

@@ -13,6 +13,8 @@ import 'package:anikumo/services/notifications/notification_inbox.dart';
 import 'package:anikumo/services/novel/novel_api.dart';
 import 'package:anikumo/services/novel/novel_library.dart';
 import 'package:anikumo/services/logging/logger.dart';
+import 'package:anikumo/services/deep_links/app_deep_links.dart';
+import 'package:anikumo/services/storage/safe_settings.dart';
 import 'package:anikumo/services/storage/storage.dart';
 
 /// Batch 269: 追番 / 追更 update notifications.
@@ -127,6 +129,15 @@ class UpdateNotificationService {
           linux: linux,
           windows: windows,
         ),
+        // Batch 307 (#28): the wear-mirrored action lands
+        // on the following page through the deep-link path.
+        onDidReceiveNotificationResponse: (response) {
+          if (response.actionId == 'open_following') {
+            AppDeepLinks().receiveExternal(
+              Uri.parse('anikumo://following'),
+            );
+          }
+        },
       );
       _available = true;
     } catch (e) {
@@ -192,16 +203,31 @@ class UpdateNotificationService {
         key.hashCode & 0x7fffffff,
         title,
         body,
-        const NotificationDetails(
+        NotificationDetails(
           android: AndroidNotificationDetails(
             _channelId,
             '更新提醒',
             channelDescription: '追番、追剧与追更的新内容提醒',
             importance: Importance.defaultImportance,
             priority: Priority.defaultPriority,
+            // Batch 307 (#28): with the wear companion on,
+            // the reminder carries an action that Wear OS
+            // mirrors to the watch; playback control rides
+            // the media session the watch already sees.
+            actions: readSettingOrDefault(
+              SettingsKeys.wearCompanionEnabled,
+            )
+                ? [
+                    AndroidNotificationAction(
+                      'open_following',
+                      S.t('打开'),
+                      showsUserInterface: true,
+                    ),
+                  ]
+                : null,
           ),
-          iOS: DarwinNotificationDetails(),
-          macOS: DarwinNotificationDetails(),
+          iOS: const DarwinNotificationDetails(),
+          macOS: const DarwinNotificationDetails(),
         ),
       );
     } catch (e) {

@@ -1,3 +1,4 @@
+import 'package:anikumo/pages/compare/compare_entries.dart';
 import 'package:anikumo/pages/discover/work_qr_dialog.dart';
 import 'package:anikumo/services/i18n/app_strings.dart';
 import 'package:anikumo/services/novel/novel_api.dart';
@@ -478,7 +479,10 @@ class _MangaDetailPageState extends State<MangaDetailPage> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    // Batch 302: captured theme must be the immersive
+    // one — the outer (light) theme painted dark text
+    // on the dark page.
+    final theme = immersiveHomeTheme(Theme.of(context));
     final manga = _manga;
     final displayedChapters = _descending
         ? _chapters.reversed.toList()
@@ -489,8 +493,8 @@ class _MangaDetailPageState extends State<MangaDetailPage> {
     final visibleChapters = _showAllChapters
         ? displayedChapters
         : displayedChapters.take(300).toList();
-    // Batch 292: scheme-1 palette alignment only
-    // (dark base + warm accent); layout unchanged.
+    // Batch 302: full immersive treatment, same as
+    // the anime detail page.
     return Theme(
       data: immersiveHomeTheme(Theme.of(context)),
       child: Scaffold(
@@ -530,7 +534,7 @@ class _MangaDetailPageState extends State<MangaDetailPage> {
                         end: Alignment.bottomCenter,
                         colors: [
                           Colors.transparent,
-                          VioletGlass.background(context),
+                          ImmersivePalette.background,
                         ],
                         stops: const [0.45, 1],
                       ),
@@ -552,6 +556,27 @@ class _MangaDetailPageState extends State<MangaDetailPage> {
                               ),
                             ),
                             const Spacer(),
+                            // Batch 305 (#23): add to comparison.
+                            IconButton(
+                              tooltip: S.t('加入对比'),
+                              onPressed: () => addToCompare(
+                                context,
+                                compareEntryForManga(
+                                  manga,
+                                  chapterCount: _chapters.length,
+                                  isFavorite: _isFavorite,
+                                  progressLabel: _progress == null
+                                      ? ''
+                                      : S.f('读到 {}', [
+                                          _progress!.chapterLabel,
+                                        ]),
+                                ),
+                              ),
+                              icon: const Icon(
+                                AnikumoIcons.balance_rounded,
+                                color: Colors.white,
+                              ),
+                            ),
                             // Batch 297 (#24): share QR code.
                             IconButton(
                               tooltip: S.t('生成二维码'),

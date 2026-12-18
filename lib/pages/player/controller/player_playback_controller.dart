@@ -311,6 +311,7 @@ abstract class _PlayerPlaybackController with Store {
     required bool Function() canInstall,
     int offset = 0,
     VideoSourceFormat videoSourceFormat = VideoSourceFormat.auto,
+    bool privateStream = false,
   }) async {
     startOffset = offset;
     superResolutionMode = SuperResolutionMode.fromStorageValue(
@@ -331,7 +332,9 @@ abstract class _PlayerPlaybackController with Store {
         configuration: PlayerConfiguration(
           bufferSize: cachePolicy.bufferSize,
           osc: false,
-          logLevel: MPVLogLevel.values[debug.playerLogLevel],
+          logLevel: privateStream
+              ? MPVLogLevel.error
+              : MPVLogLevel.values[debug.playerLogLevel],
           adBlocker: adBlockerEnabled,
         ),
       ),
@@ -350,6 +353,7 @@ abstract class _PlayerPlaybackController with Store {
         player,
         isCurrentPlayer: isCurrentPlayer,
         playerDebugMode: playerDebugMode,
+        privateStream: privateStream,
       );
       if (!isCurrentPlayer(player)) {
         return await _discardIfNotCurrent(candidate);
@@ -395,25 +399,39 @@ abstract class _PlayerPlaybackController with Store {
         }
       }
 
-      final bool proxyEnable = GStorage.getSetting(SettingsKeys.proxyEnable);
-      if (proxyEnable) {
-        final String proxyUrl = GStorage.getSetting(SettingsKeys.proxyUrl);
-        final formattedProxy = ProxyUtils.getFormattedProxyUrl(proxyUrl);
-        if (formattedProxy != null) {
-          await pp.setProperty("http-proxy", formattedProxy);
-          if (!isCurrentPlayer(player)) {
-            return await _discardIfNotCurrent(candidate);
-          }
-          AnikumoLogger().i('Player: HTTP 代理设置成功 $formattedProxy');
+      if (privateStream) {
+        // Keep the loopback stream on libavformat, where a nonempty value
+        // without http:// overrides the environment without enabling a proxy.
+        // curl-enabled is ignored by older mpv builds without that backend.
+        await pp.setProperty("curl-enabled", "no");
+        if (!isCurrentPlayer(player)) {
+          return await _discardIfNotCurrent(candidate);
         }
-      } else if (SystemProxyService.isActive) {
-        final proxy = SystemProxyService.proxyFor('https');
-        if (proxy != null) {
-          await pp.setProperty("http-proxy", 'http://${proxy.$1}:${proxy.$2}');
-          if (!isCurrentPlayer(player)) {
-            return await _discardIfNotCurrent(candidate);
+        await pp.setProperty("http-proxy", "direct");
+        if (!isCurrentPlayer(player)) {
+          return await _discardIfNotCurrent(candidate);
+        }
+      } else {
+        final bool proxyEnable = GStorage.getSetting(SettingsKeys.proxyEnable);
+        if (proxyEnable) {
+          final String proxyUrl = GStorage.getSetting(SettingsKeys.proxyUrl);
+          final formattedProxy = ProxyUtils.getFormattedProxyUrl(proxyUrl);
+          if (formattedProxy != null) {
+            await pp.setProperty("http-proxy", formattedProxy);
+            if (!isCurrentPlayer(player)) {
+              return await _discardIfNotCurrent(candidate);
+            }
+            AnikumoLogger().i('Player: HTTP 代理设置成功 $formattedProxy');
           }
-          AnikumoLogger().i('Player: 跟随系统代理 http://${proxy.$1}:${proxy.$2}');
+        } else if (SystemProxyService.isActive) {
+          final proxy = SystemProxyService.proxyFor('https');
+          if (proxy != null) {
+            await pp.setProperty("http-proxy", 'http://${proxy.$1}:${proxy.$2}');
+            if (!isCurrentPlayer(player)) {
+              return await _discardIfNotCurrent(candidate);
+            }
+            AnikumoLogger().i('Player: 跟随系统代理 http://${proxy.$1}:${proxy.$2}');
+          }
         }
       }
 
@@ -517,6 +535,13 @@ abstract class _PlayerPlaybackController with Store {
 
       bool showPlayerError = GStorage.getSetting(SettingsKeys.showPlayerError);
       player.stream.error.listen((event) {
+        if (privateStream) {
+          // The NAS source reports sanitized network errors separately.
+          if (isCurrentPlayer(player) && showPlayerError) {
+            AnikumoDialog.showToast(message: S.t('无法播放 NAS 视频'));
+          }
+          return;
+        }
         if (isCurrentPlayer(player)) {
           final actionableMessage = PlayerErrorMapper.toActionableMessage(
             event,

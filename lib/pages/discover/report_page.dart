@@ -5,6 +5,10 @@ import 'package:anikumo/bean/glass/glass_surface.dart';
 import 'package:anikumo/repositories/history_repository.dart';
 import 'package:anikumo/services/stats/report_stats.dart';
 import 'package:anikumo/services/stats/watch_stats.dart';
+import 'package:anikumo/services/stats/weekly_report.dart';
+import 'package:anikumo/services/manga/manga_extras.dart';
+import 'package:anikumo/services/novel/novel_stats.dart';
+import 'package:anikumo/pages/discover/weekly_report_card.dart';
 import 'package:anikumo/services/storage/storage.dart';
 import 'package:anikumo/utils/constants.dart';
 import 'package:anikumo/bean/widget/anikumo_icons.dart';
@@ -116,6 +120,13 @@ class _ReportPageState extends State<ReportPage> {
         stats.last7DaysEpisodes.fold<int>(0, (sum, count) => sum + count);
     final goal = GStorage.getSetting(SettingsKeys.weeklyGoalEpisodes);
     final heatmap = dailyEpisodeCounts(histories, today: DateTime.now());
+    // Batch 304 (#22): weekly report card data.
+    final weekly = computeWeeklyReport(
+      histories,
+      now: DateTime.now(),
+      mangaSecondsByDay: MangaStatsStore.load().secondsByDay,
+      novelSecondsByDay: NovelStatsStore.load().secondsByDay,
+    );
     final maxHeat = heatmap.values.fold<int>(0, (a, b) => a > b ? a : b);
 
     return Scaffold(
@@ -267,6 +278,8 @@ class _ReportPageState extends State<ReportPage> {
               ],
             ),
           ),
+          const SizedBox(height: 12),
+          WeeklyReportCard(report: weekly),
           if (_yearMode && yearReport.episodes > 0) ...[
             const SizedBox(height: 12),
             Row(

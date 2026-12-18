@@ -13,6 +13,7 @@ import 'package:anikumo/modules/search/search_history_module.dart';
 import 'package:anikumo/modules/download/download_module.dart';
 import 'package:anikumo/services/storage/history_storage_coordinator.dart';
 import 'package:anikumo/services/download/download_path_migration.dart';
+import 'package:anikumo/services/profile/app_profiles.dart';
 
 import 'package:anikumo/services/storage/settings_keys.dart';
 export 'package:anikumo/services/storage/settings_keys.dart';
@@ -150,15 +151,15 @@ class GStorage {
     Hive.registerAdapters();
 
     // Open each box with automatic recovery on corruption
-    favorites = await _openBoxSafe<BangumiItem>('favorites');
-    collectibles = await _openBoxSafe<CollectedBangumi>('collectibles');
-    histories = await _openBoxSafe<History>('histories');
-    _setting = await _openBoxSafe<dynamic>('setting');
+    favorites = await _openBoxSafe<BangumiItem>(AppProfiles.boxName('favorites'));
+    collectibles = await _openBoxSafe<CollectedBangumi>(AppProfiles.boxName('collectibles'));
+    histories = await _openBoxSafe<History>(AppProfiles.boxName('histories'));
+    _setting = await _openBoxSafe<dynamic>(AppProfiles.boxName('setting'));
     collectChanges =
-        await _openBoxSafe<CollectedBangumiChange>('collectchanges');
-    shieldList = await _openBoxSafe<String>('shieldList');
-    searchHistory = await _openBoxSafe<SearchHistory>('searchHistory');
-    downloads = await _openBoxSafe<DownloadRecord>('downloads');
+        await _openBoxSafe<CollectedBangumiChange>(AppProfiles.boxName('collectchanges'));
+    shieldList = await _openBoxSafe<String>(AppProfiles.boxName('shieldList'));
+    searchHistory = await _openBoxSafe<SearchHistory>(AppProfiles.boxName('searchHistory'));
+    downloads = await _openBoxSafe<DownloadRecord>(AppProfiles.boxName('downloads'));
     if (Platform.isIOS) {
       await rebaseIosDownloadPaths(downloads);
     }

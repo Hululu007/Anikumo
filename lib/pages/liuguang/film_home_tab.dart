@@ -13,6 +13,11 @@ import 'package:anikumo/services/i18n/film_vocab_i18n.dart';
 import 'package:anikumo/services/liuguang/cms_api_source.dart';
 import 'package:anikumo/services/liuguang/video_engine.dart';
 import 'package:anikumo/services/liuguang/film_prefs.dart';
+import 'package:anikumo/utils/title_text.dart';
+import 'package:anikumo/services/ui/immersive_home.dart';
+import 'package:anikumo/services/cross_zone/cross_zone_library.dart';
+import 'package:anikumo/pages/popular/immersive_home_widgets.dart';
+import 'package:anikumo/bean/widget/zone_switcher.dart';
 
 /// Batch 205: 首页 （精选）. The 电视剧 / 电影 toggle switches
 /// the whole shelf: a rotating banner plus rails by 最新 /
@@ -86,6 +91,7 @@ class _FilmHomeTabState extends State<FilmHomeTab> {
   final Set<FilmKindFilter> _loading = {};
   final Map<FilmKindFilter, String> _errors = {};
   PageController? _bannerCtl;
+  List<ContinueEntry> _continueFilm = const [];
   Timer? _bannerTimer;
   int _bannerIndex = 0;
 
@@ -98,6 +104,16 @@ class _FilmHomeTabState extends State<FilmHomeTab> {
     // rebuilds the shelves right away.
     FilmHomeSources.revision.addListener(_onPinsChanged);
     _ensureLoaded(_kind);
+    CrossZoneLibrary.continueEntries().then((entries) {
+      if (mounted) {
+        setState(
+          () => _continueFilm = [
+            for (final e in entries)
+              if (e.zone == 'film') e,
+          ],
+        );
+      }
+    });
   }
 
   void _onPinsChanged() {
@@ -682,7 +698,6 @@ class _FilmHomeTabState extends State<FilmHomeTab> {
       }
       return const Center(child: CircularProgressIndicator());
     }
-    final hasBanner = shelf.banner.isNotEmpty;
     return RefreshIndicator(
       onRefresh: () => _ensureLoaded(_kind, refresh: true),
       // Batch 231: lazy sections — only the rails near the
@@ -690,10 +705,16 @@ class _FilmHomeTabState extends State<FilmHomeTab> {
       // entry (a first-frame jank source).
       child: ListView.builder(
         padding: const EdgeInsets.only(bottom: 24),
-        itemCount: shelf.rails.length + (hasBanner ? 1 : 0),
+        itemCount: shelf.rails.length + 1 + (shelf.banner.length > 1 ? 1 : 0),
         itemBuilder: (context, index) {
-          if (hasBanner && index == 0) return _banner(context, shelf);
-          final i = hasBanner ? index - 1 : index;
+          // Batch 302: immersive hero (continue first,
+          // else banner head) replaces the carousel;
+          // rails below keep every entry.
+          if (index == 0) return _immersiveHero(context, shelf);
+          if (shelf.banner.length > 1 && index == 1) {
+            return _banner(context, shelf);
+          }
+          final i = index - 1 - (shelf.banner.length > 1 ? 1 : 0);
           final rail = shelf.rails[i];
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -723,6 +744,42 @@ class _FilmHomeTabState extends State<FilmHomeTab> {
         },
       ),
     );
+  }
+
+  Widget _immersiveHero(BuildContext context, _Shelf shelf) {
+    final pick = immersiveZoneHeroPick(
+      _continueFilm.length,
+      shelf.banner.length,
+    );
+    if (pick.continueIndex >= 0) {
+      final entry = _continueFilm[pick.continueIndex];
+      return ImmersiveHero(
+        title: cleanTitleText(entry.title),
+        coverUrl: entry.coverUrl,
+        kicker: S.t('继续观看'),
+        meta: entry.subtitle,
+        actionLabel: S.t('继续播放'),
+        onPrimary: () => entry.open(context),
+        currentZone: AppZone.video,
+      );
+    }
+    if (pick.hotIndex >= 0) {
+      final item = shelf.banner[pick.hotIndex];
+      return ImmersiveHero(
+        title: cleanTitleText(item.title),
+        coverUrl: item.artwork.backdrop ?? item.artwork.poster ?? '',
+        fallbackCoverUrl: item.artwork.poster,
+        kicker: S.t('精选'),
+        meta: [
+          if (item.year != null) '${item.year}',
+          if (item.rating.score > 0) item.rating.score.toStringAsFixed(1),
+        ].join(' · '),
+        actionLabel: S.t('立即播放'),
+        onPrimary: () => openFilmDetail(context, item),
+        currentZone: AppZone.video,
+      );
+    }
+    return const SizedBox.shrink();
   }
 
   Widget _banner(BuildContext context, _Shelf shelf) {

@@ -2,13 +2,13 @@ import 'package:anikumo/services/i18n/app_strings.dart';
 import 'package:anikumo/utils/tap_debouncer.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:anikumo/bean/theme/signature.dart';
 import 'package:anikumo/bean/theme/violet_glass.dart';
 
 import 'package:flutter_modular/flutter_modular.dart';
 
 import '../../models/novel_item.dart';
 import 'package:anikumo/bean/widget/anikumo_icons.dart';
+import 'package:anikumo/utils/title_text.dart';
 
 /// Open a novel's detail page (zone route).
 void openNovelDetail(BuildContext context, NovelItem item) {
@@ -112,7 +112,7 @@ class NovelRailCard extends StatelessWidget {
                 ),
             const SizedBox(height: 6),
             Text(
-              item.title,
+              cleanTitleText(item.title),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: theme.textTheme.bodyMedium?.copyWith(

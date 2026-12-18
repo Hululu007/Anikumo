@@ -13,6 +13,7 @@ import 'package:anikumo/services/i18n/app_strings.dart';
 import 'package:anikumo/services/liuguang/video_engine.dart';
 import 'package:anikumo/services/liuguang/film_auto_update.dart';
 import 'package:anikumo/services/liuguang/film_probes.dart';
+import 'package:anikumo/services/ui/immersive_home.dart';
 
 /// Batch 203: the 影视专区 shell with five tabs:
 /// 首页 / 发现 / 收藏 / 源 / 设置.
@@ -75,14 +76,20 @@ class _FilmMainPageState extends State<FilmMainPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: Column(
+    // Batch 302: same immersive poster-flow treatment
+    // as the anime zone.
+    return Theme(
+      data: immersiveHomeTheme(Theme.of(context)),
+      child: Scaffold(
+        backgroundColor: ImmersivePalette.background,
+        body: Column(
         children: [
           _masthead(context),
           Expanded(
             child: IndexedStack(index: _index, children: _tabs),
           ),
         ],
+        ),
       ),
     );
   }

@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:anikumo/bean/card/network_img_layer.dart';
@@ -8,6 +10,7 @@ import 'package:anikumo/modules/bangumi/bangumi_item.dart';
 import 'package:anikumo/services/cross_zone/cross_zone_library.dart';
 import 'package:anikumo/services/i18n/app_strings.dart';
 import 'package:anikumo/services/ui/immersive_home.dart';
+import 'package:anikumo/utils/title_text.dart';
 
 /// Batch 290: scheme-1 「沉浸海报流」 home widgets —
 /// full-bleed hero, then horizontal rails （继续观看
@@ -17,7 +20,7 @@ import 'package:anikumo/services/ui/immersive_home.dart';
 /// fetches.
 
 String immersiveItemTitle(BangumiItem item) =>
-    item.nameCn.isNotEmpty ? item.nameCn : item.name;
+    cleanTitleText(item.nameCn.isNotEmpty ? item.nameCn : item.name);
 
 String _zoneLabel(String zone) => switch (zone) {
   'manga' => '漫画区',
@@ -104,6 +107,7 @@ class ImmersiveHero extends StatelessWidget {
     this.fallbackCoverUrl,
     this.collectItem,
     this.topTrailing,
+    this.currentZone = AppZone.anime,
   });
 
   final String title;
@@ -122,6 +126,11 @@ class ImmersiveHero extends StatelessWidget {
   /// home page parks its tag switcher here).
   final Widget? topTrailing;
 
+  /// Batch 302: the zone this hero sits in (the zone
+  /// row marks it current; other zones' homes reuse
+  /// the same hero).
+  final AppZone currentZone;
+
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
@@ -131,13 +140,44 @@ class ImmersiveHero extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
+          // Batch 302: portrait covers stretched full-bleed
+          // cropped into a giant face. Blurred backdrop +
+          // centered 2:3 poster instead, for every zone.
           GestureDetector(
             onTap: onPrimary,
-            child: NetworkImgLayer(
-              src: coverUrl,
-              fallbackSrc: fallbackCoverUrl,
-              width: width,
-              height: height,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                RepaintBoundary(
+                  child: ImageFiltered(
+                    imageFilter: ui.ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+                    child: NetworkImgLayer(
+                      src: coverUrl,
+                      fallbackSrc: fallbackCoverUrl,
+                      width: width,
+                      height: height,
+                    ),
+                  ),
+                ),
+                const ColoredBox(color: Color(0x590B0B10)),
+                Align(
+                  alignment: const Alignment(0, -0.72),
+                  child: Builder(
+                    builder: (context) {
+                      final poster = immersiveHeroPosterSize(width, height);
+                      return ClipRRect(
+                        borderRadius: BorderRadius.circular(14),
+                        child: NetworkImgLayer(
+                          src: coverUrl,
+                          fallbackSrc: fallbackCoverUrl,
+                          width: poster.width,
+                          height: poster.height,
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
             ),
           ),
           const IgnorePointer(
@@ -165,7 +205,7 @@ class ImmersiveHero extends StatelessWidget {
                 for (final zone in orderedZones())
                   Padding(
                     padding: const EdgeInsets.only(right: 22),
-                    child: _ZoneTab(zone: zone),
+                    child: _ZoneTab(zone: zone, current: currentZone),
                   ),
                 const Spacer(),
                 ?topTrailing,
@@ -282,17 +322,18 @@ class ImmersiveHero extends StatelessWidget {
 /// zone is current (accent underline); the others
 /// jump through the established zone routes.
 class _ZoneTab extends StatelessWidget {
-  const _ZoneTab({required this.zone});
+  const _ZoneTab({required this.zone, required this.current});
 
   final AppZone zone;
+  final AppZone current;
 
   @override
   Widget build(BuildContext context) {
-    final selected = zone == AppZone.anime;
+    final selected = zone == current;
     return InkWell(
       onTap: selected
           ? null
-          : () => switchAppZone(context, AppZone.anime, zone),
+          : () => switchAppZone(context, current, zone),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: Column(
@@ -383,10 +424,34 @@ class _ContinueCard extends StatelessWidget {
                             size: 36,
                           ),
                         )
-                      : NetworkImgLayer(
-                          src: entry.coverUrl,
-                          width: 220,
-                          height: 124,
+                      : Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            RepaintBoundary(
+                              child: ImageFiltered(
+                                imageFilter: ui.ImageFilter.blur(
+                                  sigmaX: 18,
+                                  sigmaY: 18,
+                                ),
+                                child: NetworkImgLayer(
+                                  src: entry.coverUrl,
+                                  width: 220,
+                                  height: 124,
+                                ),
+                              ),
+                            ),
+                            const ColoredBox(color: Color(0x400B0B10)),
+                            Center(
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(6),
+                                child: NetworkImgLayer(
+                                  src: entry.coverUrl,
+                                  width: 76,
+                                  height: 114,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                   Positioned(
                     top: 8,
@@ -429,7 +494,7 @@ class _ContinueCard extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              entry.title,
+              cleanTitleText(entry.title),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(

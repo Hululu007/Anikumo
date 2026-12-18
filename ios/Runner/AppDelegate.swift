@@ -1,3 +1,4 @@
+import Security
 import UIKit
 import Flutter
 import AVKit
@@ -20,6 +21,7 @@ import app_links
 
     func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
         GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+        registerNasVault(engineBridge.applicationRegistrar.messenger())
 
         let channel = FlutterMethodChannel(
             name: "com.anikumo.app/intent",
@@ -95,5 +97,50 @@ import app_links
 //        if UIApplication.shared.canOpenURL(appURL) && referer.isEmpty {
 //            UIApplication.shared.open(appURL, options: [:], completionHandler: nil)
 //        }
+    }
+}
+
+// Device-local: not synchronized, exported or migrated by the app.
+private func registerNasVault(_ messenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(name: "com.anikumo.app/nas_vault", binaryMessenger: messenger)
+    channel.setMethodCallHandler { call, result in
+        let failure = FlutterError(code: "NAS_VAULT", message: "Credential vault unavailable", details: nil)
+        guard let args = call.arguments as? [String: Any], let id = args["id"] as? String,
+              id.range(of: "^[0-9a-f]{40}$", options: .regularExpression) != nil else {
+            result(failure)
+            return
+        }
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "com.anikumo.app.nas-vault",
+            kSecAttrAccount as String: id,
+        ]
+        switch call.method {
+        case "read":
+            var lookup = query
+            lookup[kSecReturnData as String] = true
+            lookup[kSecMatchLimit as String] = kSecMatchLimitOne
+            var item: CFTypeRef?
+            let status = SecItemCopyMatching(lookup as CFDictionary, &item)
+            if status == errSecItemNotFound { result(nil) }
+            else if status == errSecSuccess, let data = item as? Data,
+                    let text = String(data: data, encoding: .utf8) { result(text) }
+            else { result(failure) }
+        case "write":
+            guard let value = args["value"] as? String else { result(failure); return }
+            let attributes: [String: Any] = [kSecValueData as String: Data(value.utf8)]
+            var status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+            if status == errSecItemNotFound {
+                var newItem = query.merging(attributes) { first, _ in first }
+                newItem[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+                status = SecItemAdd(newItem as CFDictionary, nil)
+            }
+            if status == errSecSuccess { result(nil) } else { result(failure) }
+        case "delete":
+            let status = SecItemDelete(query as CFDictionary)
+            if status == errSecSuccess || status == errSecItemNotFound { result(nil) } else { result(failure) }
+        default:
+            result(FlutterMethodNotImplemented)
+        }
     }
 }
