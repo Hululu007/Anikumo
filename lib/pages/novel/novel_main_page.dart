@@ -205,7 +205,12 @@ class _NovelHomeTabState extends State<NovelHomeTab> {
     List<NovelItem> favorites,
     bool hasSources,
   ) {
-    final pick = immersiveZoneHeroPick(progress.length, favorites.length);
+    // Batch 308: prefer an entry with a real poster;
+    // poster-less heroes degrade to a compact card.
+    final pick = immersiveHeroChoice(
+      continueCovers: [for (final e in progress) e.item.coverUrl],
+      hotCovers: [for (final item in favorites) item.coverUrl],
+    );
     if (pick.continueIndex >= 0) {
       final entry = progress[pick.continueIndex];
       return ImmersiveHero(

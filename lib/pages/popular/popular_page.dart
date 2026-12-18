@@ -259,14 +259,10 @@ class _PopularPageState extends State<PopularPage> {
                 );
               },
             ),
-            // Clear the floating capsule nav (the shell
-            // inflates MediaQuery's bottom padding by the
-            // capsule inset in portrait).
-            SliverToBoxAdapter(
-              child: SizedBox(
-                height: MediaQuery.paddingOf(context).bottom + 24,
-              ),
-            ),
+            // Batch 308: the shell reserves the capsule's
+            // bottom space, so a plain tail spacer is
+            // enough for the last cards to clear it.
+            const SliverToBoxAdapter(child: SizedBox(height: 24)),
           ],
         ),
         // Batch 147: shrunk away (and untappable) until the feed
@@ -313,34 +309,41 @@ class _PopularPageState extends State<PopularPage> {
   /// while both are empty (first load / timeout with
   /// no local progress).
   Widget _heroSliver(List<BangumiItem> list) {
-    final entries = _visibleContinue;
-    if (entries.isNotEmpty) {
-      final entry = entries.first;
-      final action = immersiveHeroAction(entry.zone);
+    // Batch 308: the anime hero takes only ANIME
+    // continue entries (device screenshot: a manga
+    // entry labelled 继续观看 with a 继续阅读 button);
+    // the mixed list stays in the continue rail below.
+    // Among them, prefer one with a real poster; with
+    // none, the hero degrades to a compact text card.
+    final entries = continueEntriesForZone(_visibleContinue, 'anime');
+    final choice = immersiveHeroChoice(
+      continueCovers: [for (final e in entries) e.coverUrl],
+      hotCovers: [
+        for (final item in list)
+          item.images['large'] ?? item.images['common'] ?? '',
+      ],
+    );
+    if (choice.continueIndex >= 0) {
+      final entry = entries[choice.continueIndex];
       return SliverToBoxAdapter(
         child: ImmersiveHero(
           title: entry.title,
           coverUrl: entry.coverUrl,
           kicker: S.t('继续观看'),
           meta: entry.subtitle,
-          actionLabel: switch (action) {
-            ImmersiveHeroAction.resumeEpisode =>
-              entry.episode != null && entry.episode! > 0
-                  ? S.f('继续播放 第{}集', [entry.episode])
-                  : S.t('继续播放'),
-            ImmersiveHeroAction.read => S.t('继续阅读'),
-            _ => S.t('继续播放'),
-          },
+          actionLabel: entry.episode != null && entry.episode! > 0
+              ? S.f('继续播放 第{}集', [entry.episode])
+              : S.t('继续播放'),
           onPrimary: () => entry.open(context),
           collectItem: entry.bangumiItem,
           topTrailing: _tagChip(),
         ),
       );
     }
-    if (list.isEmpty) {
+    if (choice.hotIndex < 0) {
       return const SliverToBoxAdapter(child: SizedBox.shrink());
     }
-    final item = list.first;
+    final item = list[choice.hotIndex];
     final isTrend = popularController.currentTag == '';
     final metaParts = <String>[
       if (item.airDate.isNotEmpty) item.airDate,
@@ -352,8 +355,8 @@ class _PopularPageState extends State<PopularPage> {
         coverUrl: item.images['large'] ?? '',
         fallbackCoverUrl: item.images['common'],
         kicker: isTrend
-            ? S.f('今日主视觉 · TOP {}', [1])
-            : S.f('标签精选 · TOP {}', [1]),
+            ? S.f('今日主视觉 · TOP {}', [choice.hotIndex + 1])
+            : S.f('标签精选 · TOP {}', [choice.hotIndex + 1]),
         meta: metaParts.join(' · '),
         actionLabel: S.t('立即播放'),
         onPrimary: () => context.pushNamed('/info/', arguments: item),

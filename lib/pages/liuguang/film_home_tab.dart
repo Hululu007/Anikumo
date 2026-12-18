@@ -716,6 +716,9 @@ class _FilmHomeTabState extends State<FilmHomeTab> {
           }
           final i = index - 1 - (shelf.banner.length > 1 ? 1 : 0);
           final rail = shelf.rails[i];
+          // Batch 308: an empty rail hides whole
+          // (header + rail take no height).
+          if (rail.items.isEmpty) return const SizedBox.shrink();
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -747,9 +750,16 @@ class _FilmHomeTabState extends State<FilmHomeTab> {
   }
 
   Widget _immersiveHero(BuildContext context, _Shelf shelf) {
-    final pick = immersiveZoneHeroPick(
-      _continueFilm.length,
-      shelf.banner.length,
+    // Batch 308: prefer an entry with a real poster
+    // (device screenshot: a poster-less continue entry
+    // blew the placeholder paw up into the hero);
+    // poster-less heroes degrade to a compact card.
+    final pick = immersiveHeroChoice(
+      continueCovers: [for (final e in _continueFilm) e.coverUrl],
+      hotCovers: [
+        for (final item in shelf.banner)
+          item.artwork.backdrop ?? item.artwork.poster ?? '',
+      ],
     );
     if (pick.continueIndex >= 0) {
       final entry = _continueFilm[pick.continueIndex];

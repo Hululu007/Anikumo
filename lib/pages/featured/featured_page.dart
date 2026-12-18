@@ -136,7 +136,10 @@ class _FeaturedPageState extends State<FeaturedPage> {
                     ),
                   ),
                 ),
-              for (final (i, section) in _feed!.sections.indexed) ...[
+              // Batch 308: an empty section hides whole
+              // (header + rail take no height).
+              for (final (i, section) in _feed!.sections.indexed)
+                if (section.items.isNotEmpty) ...[
                 SliverToBoxAdapter(
                   child: EditorialSectionHeader(
                     index: (i + 1).toString().padLeft(2, '0'),

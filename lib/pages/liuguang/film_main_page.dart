@@ -80,15 +80,21 @@ class _FilmMainPageState extends State<FilmMainPage> {
     // as the anime zone.
     return Theme(
       data: immersiveHomeTheme(Theme.of(context)),
-      child: Scaffold(
-        backgroundColor: ImmersivePalette.background,
-        body: Column(
-        children: [
-          _masthead(context),
-          Expanded(
-            child: IndexedStack(index: _index, children: _tabs),
+      // Batch 308: Builder so the masthead reads the
+      // immersive theme — calling _masthead with the
+      // outer context painted it with the light theme
+      // (white bar over the dark home, device shot).
+      child: Builder(
+        builder: (context) => Scaffold(
+          backgroundColor: ImmersivePalette.background,
+          body: Column(
+            children: [
+              _masthead(context),
+              Expanded(
+                child: IndexedStack(index: _index, children: _tabs),
+              ),
+            ],
           ),
-        ],
         ),
       ),
     );

@@ -176,6 +176,58 @@ List<T> immersiveFeedGridItems<T>(List<T> items, int railCount) {
   return (continueIndex: -1, hotIndex: -1);
 }
 
+/// Batch 308: a cover URL the hero can actually paint.
+/// Empty / whitespace means the entry has no poster —
+/// the hero must not blow the placeholder paw up into
+/// a full-bleed main visual (device screenshot). Pure.
+bool immersiveCoverUsable(String? coverUrl) =>
+    coverUrl != null && coverUrl.trim().isNotEmpty;
+
+/// Batch 308: hero choice across the zone's continue
+/// list and its hot list, by cover availability:
+/// first continue entry WITH a poster, else first hot
+/// entry with a poster, else the first continue entry
+/// as a compact text card ([compact] true — title and
+/// action only, no giant placeholder), else the hot
+/// head compact, else nothing. Indices are -1 when a
+/// list does not supply the hero. Pure.
+({int continueIndex, int hotIndex, bool compact}) immersiveHeroChoice({
+  required List<String> continueCovers,
+  required List<String> hotCovers,
+}) {
+  final continueWithCover = continueCovers.indexWhere(immersiveCoverUsable);
+  if (continueWithCover >= 0) {
+    return (continueIndex: continueWithCover, hotIndex: -1, compact: false);
+  }
+  final hotWithCover = hotCovers.indexWhere(immersiveCoverUsable);
+  if (hotWithCover >= 0) {
+    return (continueIndex: -1, hotIndex: hotWithCover, compact: false);
+  }
+  if (continueCovers.isNotEmpty) {
+    return (continueIndex: 0, hotIndex: -1, compact: true);
+  }
+  if (hotCovers.isNotEmpty) {
+    return (continueIndex: -1, hotIndex: 0, compact: true);
+  }
+  return (continueIndex: -1, hotIndex: -1, compact: false);
+}
+
+/// Batch 308: hero / continue-card meta must never leak
+/// an internal storage key (device screenshot:
+/// 'cms_208111fe::109969::0::0' under the title).
+/// Anything key-shaped — '::' joined ids, a
+/// 'prefix_hex' source id, or a bare number — is
+/// dropped; human meta （第N集 / chapter label / year)
+/// passes through. Pure.
+String immersiveSafeMeta(String meta) {
+  final text = meta.trim();
+  if (text.isEmpty) return '';
+  if (text.contains('::')) return '';
+  if (RegExp(r'^[A-Za-z]+_[0-9a-fA-F]{6,}').hasMatch(text)) return '';
+  if (RegExp(r'^\d+$').hasMatch(text)) return '';
+  return text;
+}
+
 /// A dark [ThemeData] derived from [base] for the
 /// immersive subtree only: same fonts and component
 /// shapes, immersive palette. Other pages keep the

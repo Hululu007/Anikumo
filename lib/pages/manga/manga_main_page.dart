@@ -406,7 +406,12 @@ class _MangaHomeTabState extends State<MangaHomeTab> {
   /// most recent continue entry, else the
   /// latest-updated head, else the old featured banner.
   Widget _immersiveHero(List<MangaProgress> progress) {
-    final pick = immersiveZoneHeroPick(progress.length, _updated.length);
+    // Batch 308: prefer an entry with a real poster;
+    // poster-less heroes degrade to a compact card.
+    final pick = immersiveHeroChoice(
+      continueCovers: [for (final e in progress) e.coverUrl],
+      hotCovers: [for (final item in _updated) item.coverUrl],
+    );
     if (pick.continueIndex >= 0) {
       final entry = progress[pick.continueIndex];
       final item = MangaItem(
@@ -729,7 +734,9 @@ class _MangaHomeTabState extends State<MangaHomeTab> {
               ),
             ),
             // ── latest updates ──────────────────────────────
-            _sectionTitle(context, S.t('最新更新')),
+            // Batch 308: no updates, no section title.
+            if (_updated.isNotEmpty || _loading)
+              _sectionTitle(context, S.t('最新更新')),
             if (_loading && _updated.isEmpty)
               const SliverToBoxAdapter(
                 child: Padding(

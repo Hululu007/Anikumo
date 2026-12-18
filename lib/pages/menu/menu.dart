@@ -225,17 +225,25 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
   }
 
   Widget _outlet(BuildContext context, {BorderRadius? borderRadius}) {
-    Widget child = NotificationListener<NavigationNotification>(
-      // A non-poppable outlet must not override the shell's PopScope state.
-      onNotification: (notification) => !notification.canHandlePop,
-      child: RouterOutlet(key: _outletKey),
+    // Batch 308: every anime subpage （推荐/精选/发现/
+    // 时光/时间表/追番/我的） wears the immersive dark
+    // theme — 精选 stayed a white page next to the
+    // dark home (device screenshot). Pages that scope
+    // their own immersive theme re-wrap harmlessly.
+    Widget child = Theme(
+      data: immersiveHomeTheme(Theme.of(context)),
+      child: NotificationListener<NavigationNotification>(
+        // A non-poppable outlet must not override the shell's PopScope state.
+        onNotification: (notification) => !notification.canHandlePop,
+        child: RouterOutlet(key: _outletKey),
+      ),
     );
     if (borderRadius != null) {
       child = ClipRRect(borderRadius: borderRadius, child: child);
     }
     return Container(
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.primaryContainer,
+        color: ImmersivePalette.background,
         borderRadius: borderRadius,
       ),
       child: child,
@@ -252,19 +260,23 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
   // capsule inset so scrollable pages can clear it.
   Widget _portraitMenu(BuildContext context, int selectedIndex) {
     final media = MediaQuery.of(context);
+    // Batch 308: the capsule's bottom space is RESERVED
+    // (the outlet ends above it) instead of inflating
+    // MediaQuery padding and hoping every subpage
+    // spends it — cards were sliced by the capsule
+    // with their ratings below it (device screenshot).
+    final capsuleReserve =
+        kCapsuleBottomMargin + media.viewPadding.bottom + kCapsuleHeight;
     return Scaffold(
+      backgroundColor: ImmersivePalette.background,
       body: Column(
         children: [
           _masthead(context, selectedIndex),
           Expanded(
             child: Stack(
               children: [
-                MediaQuery(
-                  data: media.copyWith(
-                    padding: media.padding.copyWith(
-                      bottom: media.padding.bottom + capsuleContentInset(0),
-                    ),
-                  ),
+                Positioned.fill(
+                  bottom: capsuleReserve,
                   child: _outlet(context),
                 ),
                 Positioned(
@@ -380,7 +392,6 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
     return ValueListenableBuilder<int>(
       valueListenable: GlassStyle.levelNotifier,
       builder: (context, level, _) {
-        final glass = GlassStyle.isEnabled;
         // Batch 302: the masthead joins the immersive
         // dark home instead of sitting on it as a white
         // bar (device screenshot).
@@ -390,11 +401,10 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
           data: theme,
           child: Container(
           decoration: BoxDecoration(
-            color: glass
-                ? ImmersivePalette.background.withValues(
-                    alpha: GlassStyle.navFillOpacity,
-                  )
-                : ImmersivePalette.background,
+            // Batch 308: opaque immersive fill — the
+            // translucent glass fill over the light
+            // scaffold read as a grey bar (device shot).
+            color: ImmersivePalette.background,
             border: Border(
               bottom: BorderSide(
                 color: scheme.outlineVariant.withValues(alpha: 0.7),
@@ -489,16 +499,20 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
       topLeft: Radius.circular(16),
       bottomLeft: Radius.circular(16),
     );
-    final theme = Theme.of(context);
+    // Batch 308: the side rail joins the immersive
+    // dark shell like the portrait masthead.
+    final theme = immersiveHomeTheme(Theme.of(context));
     final scheme = theme.colorScheme;
-    return Scaffold(
-      backgroundColor: scheme.surfaceContainer,
+    return Theme(
+      data: theme,
+      child: Scaffold(
+      backgroundColor: ImmersivePalette.background,
       body: Row(
         children: [
           EmbeddedNativeControlArea(
             child: Container(
               width: 92,
-              color: scheme.surfaceContainer,
+              color: ImmersivePalette.background,
               child: SafeArea(
                 right: false,
                 child: Column(
@@ -604,6 +618,7 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
             ),
           ),
         ],
+      ),
       ),
     );
   }

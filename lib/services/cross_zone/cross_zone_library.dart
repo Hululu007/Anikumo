@@ -5,6 +5,7 @@ import 'package:anikumo/models/novel_item.dart';
 import 'package:anikumo/modules/bangumi/bangumi_item.dart';
 import 'package:anikumo/modules/manga/manga_item.dart';
 import 'package:anikumo/pages/liuguang/film_widgets.dart';
+import 'package:anikumo/services/i18n/app_strings.dart';
 import 'package:anikumo/services/liuguang/video_engine.dart';
 import 'package:anikumo/services/manga/manga_library.dart';
 import 'package:anikumo/services/novel/novel_library.dart';
@@ -76,6 +77,31 @@ List<ContinueEntry> mergeContinueEntries(
     if (out.length >= totalCap) break;
   }
   return out;
+}
+
+/// Batch 308: a zone home's hero takes only its OWN
+/// zone's continue entries (device screenshot: the
+/// anime home hero was a manga entry labelled
+/// 继续观看）. The mixed list stays for the cross-zone
+/// continue rail. Pure.
+List<ContinueEntry> continueEntriesForZone(
+  List<ContinueEntry> entries,
+  String zone,
+) => [
+  for (final entry in entries)
+    if (entry.zone == zone) entry,
+];
+
+/// Batch 308: human episode label from a film history
+/// row's episode id ('mediaId::line::ep',
+/// zero-based tail) — the raw id is an internal key
+/// and must never reach the UI. '' when the id carries
+/// no episode number.
+String filmContinueSubtitle(String? episodeId) {
+  if (episodeId == null || episodeId.isEmpty) return '';
+  final tail = int.tryParse(episodeId.split('::').last);
+  if (tail == null) return '';
+  return S.f('第 {} 集', [tail + 1]);
 }
 
 abstract final class CrossZoneLibrary {
@@ -176,7 +202,7 @@ abstract final class CrossZoneLibrary {
           ContinueEntry(
             zone: 'film',
             title: cleanTitleText(row.title),
-            subtitle: row.episodeId ?? '',
+            subtitle: filmContinueSubtitle(row.episodeId),
             coverUrl: snapshot?['coverUrl']?.toString() ?? '',
             updatedAtMs: row.lastPlayedAt.millisecondsSinceEpoch,
             progress: row.duration.inMilliseconds > 0

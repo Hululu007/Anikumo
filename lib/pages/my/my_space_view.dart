@@ -65,14 +65,9 @@ class MySpaceView extends StatelessWidget {
         final wide = width >= 840 && !largeText;
         return SingleChildScrollView(
           key: const PageStorageKey('my-space'),
-          // Batch 292: bottom inset clears the floating
-          // capsule nav (Batch 290 geometry).
-          padding: EdgeInsets.fromLTRB(
-            inset,
-            12,
-            inset,
-            capsuleContentInset(MediaQuery.paddingOf(context).bottom),
-          ),
+          // Batch 308: the shell reserves the capsule's
+          // space; a plain tail spacer suffices.
+          padding: EdgeInsets.fromLTRB(inset, 12, inset, 24),
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 1120),

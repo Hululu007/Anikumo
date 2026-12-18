@@ -133,6 +133,13 @@ class ImmersiveHero extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Batch 308: no real poster — never blow the
+    // placeholder paw up into the main visual (device
+    // screenshot). Compact text card instead.
+    if (!immersiveCoverUsable(coverUrl) &&
+        !immersiveCoverUsable(fallbackCoverUrl)) {
+      return _compactHero(context);
+    }
     final width = MediaQuery.sizeOf(context).width;
     final height = immersiveHeroHeight(width);
     return SizedBox(
@@ -217,6 +224,7 @@ class ImmersiveHero extends StatelessWidget {
             right: 20,
             bottom: 18,
             child: Column(
+              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
@@ -252,14 +260,146 @@ class ImmersiveHero extends StatelessWidget {
                     shadows: [Shadow(color: Color(0x99000000), blurRadius: 16)],
                   ),
                 ),
-                if (meta.isNotEmpty) ...[
+                if (immersiveSafeMeta(meta).isNotEmpty) ...[
                   const SizedBox(height: 8),
                   Text(
-                    meta,
+                    immersiveSafeMeta(meta),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       color: Color(0xFFC9C4CE),
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: onPrimary,
+                        icon: const Icon(
+                          AnikumoIcons.play_arrow_rounded,
+                          size: 20,
+                        ),
+                        label: Text(
+                          actionLabel,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: ImmersivePalette.accent,
+                          foregroundColor: ImmersivePalette.onAccent,
+                          minimumSize: const Size.fromHeight(46),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(9),
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (collectItem != null) ...[
+                      const SizedBox(width: 10),
+                      Container(
+                        width: 46,
+                        height: 46,
+                        decoration: BoxDecoration(
+                          color: const Color(0x14FFFFFF),
+                          border: Border.all(color: const Color(0x3DFFFFFF)),
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                        child: CollectButton(
+                          bangumiItem: collectItem!,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Batch 308: poster-less hero — zone row, kicker,
+  /// title, human meta and the primary action on a
+  /// soft card. No placeholder artwork at any size.
+  Widget _compactHero(BuildContext context) {
+    final safeMeta = immersiveSafeMeta(meta);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 6, 20, 4),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              for (final zone in orderedZones())
+                Padding(
+                  padding: const EdgeInsets.only(right: 22),
+                  child: _ZoneTab(zone: zone, current: currentZone),
+                ),
+              const Spacer(),
+              ?topTrailing,
+            ],
+          ),
+          const SizedBox(height: 14),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
+            decoration: BoxDecoration(
+              color: ImmersivePalette.soft,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: const Color(0xFF2C2C36)),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 16,
+                      height: 1,
+                      color: ImmersivePalette.accent,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      kicker,
+                      style: const TextStyle(
+                        color: ImmersivePalette.accent,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 3,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: ImmersivePalette.ink,
+                    fontSize: 26,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.5,
+                    height: 1.2,
+                  ),
+                ),
+                if (safeMeta.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    safeMeta,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: ImmersivePalette.muted,
                       fontSize: 13,
                     ),
                   ),
@@ -503,16 +643,20 @@ class _ContinueCard extends StatelessWidget {
                 fontWeight: FontWeight.w600,
               ),
             ),
-            const SizedBox(height: 3),
-            Text(
-              entry.subtitle,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: ImmersivePalette.muted,
-                fontSize: 12,
+            // Batch 308: never leak an internal key as
+            // the card subtitle.
+            if (immersiveSafeMeta(entry.subtitle).isNotEmpty) ...[
+              const SizedBox(height: 3),
+              Text(
+                immersiveSafeMeta(entry.subtitle),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: ImmersivePalette.muted,
+                  fontSize: 12,
+                ),
               ),
-            ),
+            ],
           ],
         ),
       ),
