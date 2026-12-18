@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'package:anikumo/services/storage/settings_keys.dart';
 import 'package:anikumo/services/storage/storage.dart';
 
 /// Batch 273 (#52): the audio equalizer, expressed as
@@ -67,10 +66,45 @@ class AudioEqSettings {
   }
 }
 
+/// Batch 299 (#23): voice enhancement — dialogue
+/// clarity as two extra stages on the same `af` chain:
+/// a presence-band lift where speech intelligibility
+/// lives, then dynamic normalization so quiet lines
+/// come up without loud scenes clipping. It composes
+/// with the equalizer and the baseline tempo filter
+/// (rate changes keep working), and the toggle is
+/// persisted like the EQ record.
+class VoiceEnhance {
+  const VoiceEnhance._();
+
+  /// The lavfi stages appended when the toggle is on.
+  /// Kept as data so the exact filter text is testable.
+  static const List<String> filterStages = [
+    'equalizer=f=2500:width_type=o:width=2:g=4.0',
+    'dynaudnorm=f=150:g=15:p=0.9:m=10',
+  ];
+
+  static bool load() {
+    try {
+      return GStorage.getSetting(SettingsKeys.voiceEnhanceEnabled);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> save(bool enabled) {
+    return GStorage.putSetting(SettingsKeys.voiceEnhanceEnabled, enabled);
+  }
+}
+
 /// The full `af` property value: baseline tempo filter
 /// plus, when enabled, one equalizer stage per band
-/// with a non-zero gain.
-String buildMpvAudioFilterChain(AudioEqSettings settings) {
+/// with a non-zero gain, plus the voice-enhancement
+/// stages when [voiceEnhance] is on (batch 299).
+String buildMpvAudioFilterChain(
+  AudioEqSettings settings, {
+  bool voiceEnhance = false,
+}) {
   final parts = <String>['scaletempo2=max-speed=8'];
   if (settings.enabled) {
     for (var i = 0; i < AudioEqSettings.bandFrequencies.length; i++) {
@@ -81,6 +115,9 @@ String buildMpvAudioFilterChain(AudioEqSettings settings) {
         ':width_type=o:width=2:g=${gain.toStringAsFixed(1)}',
       );
     }
+  }
+  if (voiceEnhance) {
+    parts.addAll(VoiceEnhance.filterStages);
   }
   return parts.join(',');
 }

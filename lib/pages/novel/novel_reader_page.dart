@@ -28,7 +28,13 @@ import '../../services/novel/novel_downloads.dart';
 import '../../services/novel/novel_library.dart';
 import '../../services/novel/novel_stats.dart';
 import '../../services/storage/storage.dart';
-import 'novel_dict_sheet.dart';
+import 'novel_selection_sheet.dart';
+import 'novel_highlights_page.dart';
+import 'novel_fonts_page.dart';
+import 'novel_purification_page.dart';
+import '../../services/novel/novel_highlights.dart';
+import '../../services/novel/novel_purification.dart';
+import '../../services/novel/novel_fonts.dart';
 import 'novel_verification_dialog.dart';
 import 'novel_widgets.dart';
 import 'package:anikumo/bean/widget/anikumo_icons.dart';
@@ -111,6 +117,121 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
   bool _switchingSource = false;
   List<NovelBlock> _blocks = const [];
   bool _loading = true;
+  String? _fontFamily;
+  List<NovelPurificationRule> _purificationRules = NovelPurification.load();
+  final Map<int, NovelPurifiedText> _displayText = {};
+
+  NovelPurifiedText _purified(int index, String source) =>
+      _displayText.putIfAbsent(
+        index,
+        () => NovelPurification.apply(source, _purificationRules),
+      );
+
+  Future<void> _reloadFont() async {
+    final family = await NovelFonts.loadSelected();
+    if (mounted) setState(() => _fontFamily = family);
+  }
+
+  Future<void> _readingTools(String action) async {
+    _chromeTimer?.cancel();
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => switch (action) {
+          'fonts' => const NovelFontsPage(),
+          'rules' => const NovelPurificationPage(),
+          _ => NovelHighlightsPage(
+            bookKey: _item.storageKey,
+            bookTitle: _item.title,
+          ),
+        },
+      ),
+    );
+    if (!mounted) return;
+    await _reloadFont();
+    if (!mounted) return;
+    setState(() {
+      _purificationRules = NovelPurification.load();
+      _displayText.clear();
+    });
+    _armChromeTimer();
+  }
+
+  Future<void> _selectParagraph(int blockIndex, String source) async {
+    final display = _purified(blockIndex, source);
+    if (display.text.isEmpty) return;
+    final key = _item.storageKey;
+    final bookTitle = _item.title;
+    final chapter = _chapter;
+    _chromeTimer?.cancel();
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.8,
+      ),
+      builder: (_) => NovelSelectionSheet(
+        text: display.text,
+        onHighlight: (start, end) async {
+          final range = display.sourceRange(start, end);
+          if (range == null) return;
+          await NovelHighlights.add(
+            key,
+            NovelHighlight(
+              id: DateTime.now().microsecondsSinceEpoch.toString(),
+              bookTitle: bookTitle,
+              chapterUrl: chapter.url,
+              chapterTitle: chapter.title,
+              blockIndex: blockIndex,
+              start: range.start,
+              end: range.end,
+              quote: source.substring(range.start, range.end),
+              selectedText: display.text.substring(start, end),
+            ),
+          );
+          if (mounted) setState(() {});
+        },
+      ),
+    );
+    if (mounted) _armChromeTimer();
+  }
+
+  Widget _paragraph(
+    int index,
+    String source,
+    TextStyle? style,
+    List<NovelHighlight> highlights,
+  ) {
+    final display = _purified(index, source);
+    if (display.text.isEmpty) return const SizedBox.shrink();
+    final ranges = NovelHighlights.restoredRanges(
+      highlights: highlights,
+      chapterUrl: _chapter.url,
+      blockIndex: index,
+      source: source,
+      display: display,
+    );
+    final spans = <InlineSpan>[const TextSpan(text: '　　')];
+    var cursor = 0;
+    for (final range in ranges) {
+      spans.add(TextSpan(text: display.text.substring(cursor, range.start)));
+      spans.add(
+        TextSpan(
+          text: display.text.substring(range.start, range.end),
+          style: const TextStyle(
+            backgroundColor: Color(0x668FBC54),
+            decoration: TextDecoration.underline,
+          ),
+        ),
+      );
+      cursor = range.end;
+    }
+    spans.add(TextSpan(text: display.text.substring(cursor)));
+    return GestureDetector(
+      onLongPress: () => _selectParagraph(index, source),
+      child: Text.rich(TextSpan(children: spans), style: style),
+    );
+  }
+
   String? _errorText;
   // Batch 184: the current chapter may be truncated (the
   // engine's page cap stopped its pagination) — the tail
@@ -478,9 +599,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
       // came back read as "nothing happened at all".
       if (!mounted) return;
       AnikumoDialog.showToast(
-        message: _verificationRequired
-            ? S.t('验证未通过，源站仍要求验证')
-            : S.t('验证已通过'),
+        message: _verificationRequired ? S.t('验证未通过，源站仍要求验证') : S.t('验证已通过'),
       );
     }
   }
@@ -572,6 +691,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
   @override
   void initState() {
     super.initState();
+    unawaited(_reloadFont());
     _statsStamp = DateTime.now();
     _tts.addListener(_onTtsChanged);
     _tts.onQueueFinished = _onTtsQueueFinished;
@@ -586,6 +706,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
     _flushReadingStats();
     _showChrome();
     final ticket = ++_loadTicket;
+    _displayText.clear();
     if (_chapterWantsWebView) {
       await _enterWebView();
       return;
@@ -700,8 +821,10 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
       setState(() {
         _loading = false;
         _errorText = e is StackOverflowError
-            ? S.f('Stack Overflow（Dart 阅读器层）— 源：{}，章节：{}',
-                [_item.sourceName, _chapter.title])
+            ? S.f('Stack Overflow（Dart 阅读器层）— 源：{}，章节：{}', [
+                _item.sourceName,
+                _chapter.title,
+              ])
             : e.toString();
       });
     }
@@ -742,8 +865,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
         _errorText = null;
       });
       AnikumoDialog.showToast(
-        message:
-            S.f('已切换到 {} 继续阅读', [NovelApi.sourceFor(found).name]),
+        message: S.f('已切换到 {} 继续阅读', [NovelApi.sourceFor(found).name]),
       );
       _load();
     } catch (_) {
@@ -791,6 +913,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final highlights = NovelHighlights.forBook(_item.storageKey);
     final fontSize = GStorage.getSetting(SettingsKeys.novelFontSize);
     // Batch 235 （排版主题 pack): the chosen paper theme,
     // only while the pack is installed.
@@ -820,6 +943,18 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                 style: theme.textTheme.titleMedium,
               ),
               actions: [
+                PopupMenuButton<String>(
+                  tooltip: S.t('阅读设置'),
+                  onSelected: _readingTools,
+                  itemBuilder: (_) => [
+                    PopupMenuItem(
+                      value: 'highlights',
+                      child: Text(S.t('划线摘抄')),
+                    ),
+                    PopupMenuItem(value: 'rules', child: Text(S.t('小说净化规则'))),
+                    PopupMenuItem(value: 'fonts', child: Text(S.t('小说正文字体'))),
+                  ],
+                ),
                 IconButton(
                   icon: const Icon(AnikumoIcons.bookmark_outline),
                   tooltip: S.t('书签与批注'),
@@ -887,7 +1022,8 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                     onPressed: _switchingSource ? null : _switchSource,
                     icon: const Icon(AnikumoIcons.swap_horiz, size: 18),
                     label: Text(
-                        _switchingSource ? S.t('正在换源…') : S.t('换个书源继续读')),
+                      _switchingSource ? S.t('正在换源…') : S.t('换个书源继续读'),
+                    ),
                   ),
                 ],
               )
@@ -1019,27 +1155,17 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                       return switch (block) {
                         NovelTextBlock(:final text) => Padding(
                           padding: EdgeInsets.only(bottom: paragraphSpacing),
-                          // Batch 32: plain Text, not
-                          // SelectableText — a selection overlay
-                          // per paragraph made long chapters
-                          // stutter and resist scrolling/page
-                          // turns (ninth-build feedback). Text
-                          // lays out and paints far cheaper.
-                          // Batch 280 (#12): a long-press opens
-                          // the dictionary look-up panel for
-                          // this paragraph instead — the
-                          // selection-free route to 查词.
-                          child: GestureDetector(
-                            onLongPress: () =>
-                                showNovelDictSheet(context, text),
-                            child: Text(
-                              '　　$text',
-                              style: theme.textTheme.bodyLarge?.copyWith(
-                                fontSize: fontSize,
-                                height: lineHeight,
-                                color: readerTheme?.foreground,
-                              ),
+                          // Only an actively selected paragraph creates an overlay.
+                          child: _paragraph(
+                            index,
+                            text,
+                            theme.textTheme.bodyLarge?.copyWith(
+                              fontSize: fontSize,
+                              height: lineHeight,
+                              color: readerTheme?.foreground,
+                              fontFamily: _fontFamily,
                             ),
+                            highlights,
                           ),
                         ),
                         NovelImageBlock(:final url, :final headers) => Padding(
@@ -1199,15 +1325,16 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
               child: Text(
                 _tts.paused
                     ? S.t('朗读已暂停')
-                    : S.f('朗读中 · 第 {}/{} 段',
-                        [_tts.currentChunk + 1, _tts.totalChunks]),
+                    : S.f('朗读中 · 第 {}/{} 段', [
+                        _tts.currentChunk + 1,
+                        _tts.totalChunks,
+                      ]),
                 style: theme.textTheme.bodySmall,
                 overflow: TextOverflow.ellipsis,
               ),
             ),
             TextButton(
-              onPressed: () =>
-                  _tts.setRateForBook(_item.storageKey, nextRate),
+              onPressed: () => _tts.setRateForBook(_item.storageKey, nextRate),
               child: Text(S.f('语速 {}x', [_tts.rate])),
             ),
             IconButton(
@@ -1343,8 +1470,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
       builder: (sheetContext) => StatefulBuilder(
         builder: (context, setSheetState) {
           final bookmarks = NovelBookmarks.forBook(_item.storageKey);
-          final hasCurrent =
-              bookmarks.any((b) => b.chapterIndex == _index);
+          final hasCurrent = bookmarks.any((b) => b.chapterIndex == _index);
           return SafeArea(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
@@ -1360,8 +1486,10 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                       const Spacer(),
                       if (bookmarks.isNotEmpty)
                         TextButton.icon(
-                          icon: const Icon(AnikumoIcons.ios_share_rounded,
-                              size: 18),
+                          icon: const Icon(
+                            AnikumoIcons.ios_share_rounded,
+                            size: 18,
+                          ),
                           label: Text(S.t('导出')),
                           onPressed: _exportBookmarks,
                         ),
@@ -1369,9 +1497,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                   ),
                   ListTile(
                     leading: const Icon(AnikumoIcons.bookmark_outline),
-                    title: Text(
-                      hasCurrent ? S.t('更新本章书签') : S.t('给本章加书签'),
-                    ),
+                    title: Text(hasCurrent ? S.t('更新本章书签') : S.t('给本章加书签')),
                     subtitle: Text(_chapter.title),
                     onTap: () async {
                       final excerpt = _blocks
@@ -1387,13 +1513,13 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                           excerpt: (excerpt ?? '').length > 80
                               ? '${(excerpt ?? '').substring(0, 80)}…'
                               : excerpt ?? '',
-                          note: bookmarks
+                          note:
+                              bookmarks
                                   .where((b) => b.chapterIndex == _index)
                                   .firstOrNull
                                   ?.note ??
                               '',
-                          createdAtMs:
-                              DateTime.now().millisecondsSinceEpoch,
+                          createdAtMs: DateTime.now().millisecondsSinceEpoch,
                         ),
                       );
                       setSheetState(() {});
@@ -1456,8 +1582,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                                 Navigator.pop(sheetContext);
                                 if (bookmark.chapterIndex != _index &&
                                     bookmark.chapterIndex >= 0 &&
-                                    bookmark.chapterIndex <
-                                        _chapters.length) {
+                                    bookmark.chapterIndex < _chapters.length) {
                                   _stopTts();
                                   setState(
                                     () => _index = bookmark.chapterIndex,

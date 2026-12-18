@@ -3,4 +3,8 @@
     <color name="ic_launcher_background">#2B1854</color>
     <!-- Batch 93: launch splash field (deep violet night). -->
     <color name="splash_bg">#170F2A</color>
+    <!-- Batch 298 (#19): launcher icon variant backgrounds. -->
+    <color name="ic_launcher_background_sand">#8A6D4F</color>
+    <color name="ic_launcher_background_teal">#0E5A56</color>
+    <color name="ic_launcher_background_crimson">#7E1F2E</color>
 </resources>

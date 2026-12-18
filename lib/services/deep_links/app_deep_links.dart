@@ -7,6 +7,7 @@ import 'package:flutter_modular/flutter_modular.dart';
 import 'package:anikumo/bean/dialog/dialog_helper.dart';
 import 'package:anikumo/navigation.dart';
 import 'package:anikumo/request/apis/bangumi_api.dart';
+import 'package:anikumo/services/cross_zone/cross_zone_library.dart';
 import 'package:anikumo/services/logging/logger.dart';
 import 'package:anikumo/utils/async_session.dart';
 import 'package:anikumo/utils/device.dart';
@@ -89,6 +90,21 @@ class AppDeepLinks {
           }
           _push(session, '/info/', arguments: item);
         });
+      case ContinueDeepLink():
+        // Batch 298 (#9): widget tap — open the freshest
+        // continue entry exactly as the home rail does.
+        final entries = await CrossZoneLibrary.continueEntries();
+        if (session.isStale) return;
+        final navigator = rootNavigatorKey.currentState;
+        if (entries.isEmpty || navigator == null || !navigator.mounted) {
+          AnikumoDialog.showToast(message: S.t('暂无继续观看内容'));
+          return;
+        }
+        if (!popForExternalNavigation(navigator)) {
+          AnikumoDialog.showToast(message: S.t('当前操作进行中，未打开链接'));
+          return;
+        }
+        entries.first.open(navigator.context);
       case SearchDeepLink(:final query):
         final route = Uri(path: '/search/', queryParameters: {'query': query});
         _push(session, route.toString());

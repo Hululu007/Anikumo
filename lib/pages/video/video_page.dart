@@ -260,6 +260,15 @@ class _VideoPageState extends State<VideoPage>
     videoPageController.historyOffset = identity == null
         ? 0
         : videoPageController.getHistoryOffsetFor(identity);
+    // Batch 294: an external offline session (local
+    // videos) carries its own resume offset in the args.
+    final args = widget.args;
+    if (args is OfflineVideoPlaybackArgs) {
+      final offsetSeconds = args.initialOffsetSeconds;
+      if (offsetSeconds != null && offsetSeconds > 0) {
+        videoPageController.historyOffset = offsetSeconds;
+      }
+    }
     _revealCurrentEpisode();
 
     WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -369,6 +378,12 @@ class _VideoPageState extends State<VideoPage>
       _logSubscription?.cancel();
     } catch (_) {}
     _pipModeListener();
+    // Batch 297 (#27): never leave the app window in
+    // mini mode after the player page is gone.
+    if (isDesktop() && videoPageController.isPip) {
+      videoPageController.isPip = false;
+      unawaited(PipUtils.exitDesktopPIPWindow());
+    }
     _desktopPipEntry?.remove();
     _desktopPipEntry = null;
     if (!isDesktop()) {

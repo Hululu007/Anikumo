@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -12,6 +13,8 @@ import 'package:anikumo/bean/widget/error_widget.dart';
 import 'package:anikumo/bean/widget/loading_indicator.dart';
 import 'package:anikumo/bean/widget/anikumo_icons.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:anikumo/services/build_info.dart';
+import 'package:anikumo/services/diagnostics/crash_log_export.dart';
 import 'package:anikumo/services/diagnostics/diagnostics_export.dart';
 import 'package:anikumo/services/i18n/app_strings.dart';
 
@@ -249,8 +252,56 @@ class _LogsPageState extends State<LogsPage> {
           tooltip: S.t('导出诊断包'),
           child: const Icon(AnikumoIcons.bug_report),
         ),
+        const SizedBox(width: 15),
+        // Batch 297 (#10): crash/error log only, redacted.
+        FloatingActionButton(
+          heroTag: null,
+          onPressed: _exportCrashLog,
+          tooltip: S.t('导出崩溃日志'),
+          child: const Icon(AnikumoIcons.receipt_long_rounded),
+        ),
       ],
     );
+  }
+
+  /// Batch 297 (#10): exports only ERROR/FATAL entries
+  /// (secrets redacted) as a text file for bug reports.
+  Future<void> _exportCrashLog() async {
+    try {
+      final file = await _getLogsFile();
+      final logText = await file.exists() ? await file.readAsString() : '';
+      final now = DateTime.now();
+      final document = buildCrashLogExport(
+        logText: logText,
+        appVersion: 'Anikumo',
+        buildStamp: kAnikumoBuildStamp,
+        platform:
+            '${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
+        generatedAt: now,
+      );
+      if (!mounted) return;
+      if (document == null) {
+        AnikumoDialog.showToast(message: S.t('暂无崩溃日志'));
+        return;
+      }
+      String pad(int v) => v.toString().padLeft(2, '0');
+      final stamp = '${now.year}${pad(now.month)}${pad(now.day)}-'
+          '${pad(now.hour)}${pad(now.minute)}';
+      final path = await FilePicker.platform.saveFile(
+        dialogTitle: S.t('保存崩溃日志'),
+        fileName: 'anikumo-crash-log-$stamp.txt',
+        type: FileType.custom,
+        allowedExtensions: const ['txt'],
+        bytes: utf8.encode(document),
+      );
+      if (!mounted) return;
+      AnikumoDialog.showToast(
+        message: path == null ? S.t('已取消导出') : S.t('崩溃日志已保存'),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      AnikumoDialog.showToast(message: S.f('导出失败: {}', [e]));
+    }
   }
 
   Future<void> _exportDiagnostics() async {

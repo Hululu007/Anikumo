@@ -21,10 +21,7 @@ class _BangumiRelationTraversalNode {
 }
 
 class BangumiRelation {
-  const BangumiRelation({
-    required this.relation,
-    required this.bangumiItem,
-  });
+  const BangumiRelation({required this.relation, required this.bangumiItem});
 
   final String relation;
   final BangumiItem bangumiItem;
@@ -46,6 +43,15 @@ class BangumiRelation {
         : <String, String>{};
 
     final relation = (json['relation'] ?? '').toString().trim();
+    // Batch 293 (#14): the relations payload normally
+    // carries no rating; parse it defensively so the
+    // 相关推荐 rail can show a score whenever the API
+    // does send one (never a fabricated 0.0).
+    final ratingRaw = json['rating'];
+    final ratingScore = ratingRaw is Map
+        ? (ratingRaw['score'] as num?)?.toDouble() ?? 0.0
+        : 0.0;
+    final rank = ratingRaw is Map ? _parseInt(ratingRaw['rank']) ?? 0 : 0;
     return BangumiRelation(
       relation: relation.isEmpty ? '关联' : relation,
       bangumiItem: BangumiItem(
@@ -56,11 +62,11 @@ class BangumiRelation {
         summary: '',
         airDate: '',
         airWeekday: 0,
-        rank: 0,
+        rank: rank,
         images: images,
         tags: [],
         alias: [],
-        ratingScore: 0,
+        ratingScore: ratingScore,
         votes: 0,
         votesCount: [],
         info: '',
@@ -82,12 +88,53 @@ List<BangumiRelation> selectRelatedAnime(
   required int currentSubjectId,
 }) {
   final seenIds = <int>{};
-  return relations.where((relation) {
-    final item = relation.bangumiItem;
-    return item.type == 2 &&
-        item.id != currentSubjectId &&
-        seenIds.add(item.id);
-  }).toList(growable: false);
+  return relations
+      .where((relation) {
+        final item = relation.bangumiItem;
+        return item.type == 2 &&
+            item.id != currentSubjectId &&
+            seenIds.add(item.id);
+      })
+      .toList(growable: false);
+}
+
+/// Batch 293 (#14): display priority of a relation type in
+/// the overview's 相关推荐 rail — sequels first (what most
+/// viewers look for next), then prequels, side stories,
+/// OVAs, movies and recaps; anything unrecognised last.
+int relatedRecommendationPriority(String relation) {
+  if (relation.contains('续集') || relation.contains('续作')) return 0;
+  if (relation.contains('前传')) return 1;
+  if (relation.contains('外传')) return 2;
+  if (relation.contains('番外')) return 3;
+  if (relation.contains('剧场')) return 4;
+  if (relation.contains('总集')) return 5;
+  return 6;
+}
+
+/// Batch 293 (#14): the overview rail's entries — related
+/// anime only (deduped, self excluded), stably sorted by
+/// relation-type priority so the mainline chain order the
+/// resolver produced survives inside each bucket. An empty
+/// result means the rail hides entirely (no placeholder).
+List<BangumiRelation> selectRelatedRecommendations(
+  Iterable<BangumiRelation> relations, {
+  required int currentSubjectId,
+}) {
+  final selected = selectRelatedAnime(
+    relations,
+    currentSubjectId: currentSubjectId,
+  );
+  final indexed = [
+    for (var i = 0; i < selected.length; i++) (index: i, relation: selected[i]),
+  ];
+  indexed.sort((a, b) {
+    final byPriority = relatedRecommendationPriority(
+      a.relation.relation,
+    ).compareTo(relatedRecommendationPriority(b.relation.relation));
+    return byPriority != 0 ? byPriority : a.index.compareTo(b.index);
+  });
+  return [for (final entry in indexed) entry.relation];
 }
 
 Future<List<BangumiRelation>> resolveRelatedAnimeChain({
@@ -138,10 +185,7 @@ Future<List<BangumiRelation>> resolveRelatedAnimeChain({
     }
     final displayRelation = relationById.putIfAbsent(
       item.id,
-      () => BangumiRelation(
-        relation: direction,
-        bangumiItem: item,
-      ),
+      () => BangumiRelation(relation: direction, bangumiItem: item),
     );
     if (!mainlineDirectionById.containsKey(item.id)) {
       mainlineDirectionById[item.id] = direction;
@@ -149,10 +193,7 @@ Future<List<BangumiRelation>> resolveRelatedAnimeChain({
     }
     if (scheduledIds.add(item.id)) {
       frontier.add(
-        _BangumiRelationTraversalNode(
-          subjectId: item.id,
-          direction: direction,
-        ),
+        _BangumiRelationTraversalNode(subjectId: item.id, direction: direction),
       );
     }
   }
@@ -163,15 +204,17 @@ Future<List<BangumiRelation>> resolveRelatedAnimeChain({
     }
   }
 
-  while (
-      frontier.isNotEmpty && depth < maxDepth && fetchCount < maxFetchCount) {
+  while (frontier.isNotEmpty &&
+      depth < maxDepth &&
+      fetchCount < maxFetchCount) {
     final nextFrontier = <_BangumiRelationTraversalNode>[];
     final nextLayers = <String, List<BangumiRelation>>{
       bangumiPrequelRelation: <BangumiRelation>[],
       bangumiSequelRelation: <BangumiRelation>[],
     };
-    final nodesToFetch =
-        frontier.take(maxFetchCount - fetchCount).toList(growable: false);
+    final nodesToFetch = frontier
+        .take(maxFetchCount - fetchCount)
+        .toList(growable: false);
     final relationLists = await Future.wait([
       for (final node in nodesToFetch)
         Future<List<BangumiRelation>>.sync(
@@ -191,10 +234,7 @@ Future<List<BangumiRelation>> resolveRelatedAnimeChain({
         }
         final displayRelation = relationById.putIfAbsent(
           item.id,
-          () => BangumiRelation(
-            relation: node.direction,
-            bangumiItem: item,
-          ),
+          () => BangumiRelation(relation: node.direction, bangumiItem: item),
         );
         if (!mainlineDirectionById.containsKey(item.id)) {
           mainlineDirectionById[item.id] = node.direction;

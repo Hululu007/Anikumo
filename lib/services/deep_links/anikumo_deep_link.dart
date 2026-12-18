@@ -10,6 +10,8 @@ sealed class AnikumoDeepLink {
         // Plain digits only: no sign, whitespace or leading zeros.
         if (id != null && id > 0 && '$id' == raw) return BangumiDeepLink(id);
       }
+      // Batch 298 (#9): the continue-watching widget tap.
+      if (uri.host == 'continue') return const ContinueDeepLink();
       if (uri.host == 'search') {
         final query = uri.queryParameters['query']?.trim() ?? '';
         if (query.isNotEmpty) return SearchDeepLink(query);
@@ -29,4 +31,10 @@ final class BangumiDeepLink extends AnikumoDeepLink {
 final class SearchDeepLink extends AnikumoDeepLink {
   const SearchDeepLink(this.query);
   final String query;
+}
+
+/// Opens the freshest continue-watching entry through
+/// its own zone route (home-screen widget tap).
+final class ContinueDeepLink extends AnikumoDeepLink {
+  const ContinueDeepLink();
 }

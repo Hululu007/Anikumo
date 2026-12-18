@@ -23,6 +23,7 @@ import 'package:anikumo/pages/download/download_controller.dart';
 import 'package:anikumo/services/platform/home_widget_publisher.dart';
 import 'package:anikumo/services/player/audio_controller.dart';
 import 'package:anikumo/services/player/eye_care.dart';
+import 'package:anikumo/services/player/subtitle_overlay.dart';
 import 'package:anikumo/utils/async_session.dart';
 import 'package:anikumo/utils/device.dart';
 import 'package:anikumo/services/i18n/app_strings.dart';
@@ -77,9 +78,9 @@ class PlayerController implements Disposable {
   );
   late final ExternalPlaybackLauncher externalPlayback =
       ExternalPlaybackLauncher(
-    videoUrl: () => videoUrl,
-    referer: () => referer,
-  );
+        videoUrl: () => videoUrl,
+        referer: () => referer,
+      );
 
   late int bangumiId;
   late int currentEpisode;
@@ -101,6 +102,13 @@ class PlayerController implements Disposable {
   /// overlay widget in the player page. Plain notifier —
   /// it changes at human pace and needs no MobX graph.
   final ValueNotifier<bool> liveTranslateEnabled = ValueNotifier(false);
+
+  /// Batch 298 (#8): floating subtitle window switch,
+  /// flipped from the subtitle sheet and watched by the
+  /// bridge widget in the player page. Seeded from the
+  /// persisted preference so it survives across sessions.
+  final ValueNotifier<bool> subtitleOverlayEnabled =
+      ValueNotifier(SubtitleOverlay.enabledInSettings);
   bool isLocalPlayback = false;
   Timer? hideVolumeUITimer;
   Timer? _volumeGestureSyncTimer;
@@ -182,8 +190,9 @@ class PlayerController implements Disposable {
 
   /// Describes [videoUrl], not the episode the page may still be resolving.
   String get mediaTitle {
-    final episode =
-        _episodeTitle.isNotEmpty ? _episodeTitle : S.f('第 {} 集', [currentEpisode]);
+    final episode = _episodeTitle.isNotEmpty
+        ? _episodeTitle
+        : S.f('第 {} 集', [currentEpisode]);
     return _bangumiName.isEmpty ? episode : '$_bangumiName · $episode';
   }
 
@@ -204,21 +213,22 @@ class PlayerController implements Disposable {
     referer = params.referer;
 
     AnikumoLogger().i(
-        'PlayerController: ${params.isLocalPlayback ? "local" : "online"} playback, url: ${params.videoUrl}');
+      'PlayerController: ${params.isLocalPlayback ? "local" : "online"} playback, url: ${params.videoUrl}',
+    );
 
     playback.resetForInit();
     debug.playerLogLevel = GStorage.getSetting(SettingsKeys.playerLogLevel);
     // Batch 15 (G6): a per-anime speed override wins over the
     // global default.
-    playback.playerSpeed = PerAnimePlayStore.speedFor(params.bangumiId) ??
-        GStorage.getSetting(SettingsKeys.defaultPlaySpeed);
+    playback.playerSpeed = PerAnimePlayStore.initialSpeedFor(params.bangumiId);
     panel.aspectRatioMode = PlayerAspectRatio.fromStorageValue(
       GStorage.getSetting(SettingsKeys.defaultAspectRatioType),
     );
 
     playback.buttonSkipTime = GStorage.getSetting(SettingsKeys.buttonSkipTime);
-    playback.arrowKeySkipTime =
-        GStorage.getSetting(SettingsKeys.arrowKeySkipTime);
+    playback.arrowKeySkipTime = GStorage.getSetting(
+      SettingsKeys.arrowKeySkipTime,
+    );
     // Batch 285 (#13): the eye-care level is a persisted
     // preference; the panel mirrors it for the surface.
     panel.eyeCareLevel = GStorage.getSetting(SettingsKeys.eyeCareLevel);
@@ -243,8 +253,10 @@ class PlayerController implements Disposable {
         return false;
       }
       playback.loading = false;
-      AnikumoLogger()
-          .e('PlayerController: failed to initialize video', error: e);
+      AnikumoLogger().e(
+        'PlayerController: failed to initialize video',
+        error: e,
+      );
       return false;
     }
     if (player == null || !_ownsInitialization(initialization, player)) {
@@ -277,28 +289,32 @@ class PlayerController implements Disposable {
         return false;
       }
 
-      FlutterVolumeController.addListener((volume) {
-        if (player == null || !_ownsInitialization(initialization, player)) {
-          return;
-        }
-        if (panel.volumeSeeking) {
-          return;
-        }
-        playback.applyExternalVolume(volume * 100);
-        if (!Platform.isAndroid && !panel.volumeSeeking) {
-          panel.showVolume = true;
-          hideVolumeUITimer?.cancel();
-          hideVolumeUITimer = Timer(const Duration(seconds: 1), () {
-            panel.showVolume = false;
-            hideVolumeUITimer = null;
-          });
-        }
-      }, category: AudioSessionCategory.playback, emitOnStart: false);
+      FlutterVolumeController.addListener(
+        (volume) {
+          if (player == null || !_ownsInitialization(initialization, player)) {
+            return;
+          }
+          if (panel.volumeSeeking) {
+            return;
+          }
+          playback.applyExternalVolume(volume * 100);
+          if (!Platform.isAndroid && !panel.volumeSeeking) {
+            panel.showVolume = true;
+            hideVolumeUITimer?.cancel();
+            hideVolumeUITimer = Timer(const Duration(seconds: 1), () {
+              panel.showVolume = false;
+              hideVolumeUITimer = null;
+            });
+          }
+        },
+        category: AudioSessionCategory.playback,
+        emitOnStart: false,
+      );
       if (!_ownsInitialization(initialization, player)) {
         return false;
       }
     }
-    await setPlaybackSpeed(playback.playerSpeed);
+    await setPlaybackSpeed(playback.playerSpeed, remember: false);
     if (!_ownsInitialization(initialization, player)) {
       return false;
     }
@@ -323,7 +339,9 @@ class PlayerController implements Disposable {
       if (syncplay.syncplayController!.currentFileName !=
           "$bangumiId[$currentEpisode]") {
         setSyncPlayPlayingBangumi(
-            forceSyncPlaying: true, forceSyncPosition: 0.0);
+          forceSyncPlaying: true,
+          forceSyncPosition: 0.0,
+        );
       }
     }
     return true;
@@ -334,10 +352,7 @@ class PlayerController implements Disposable {
   }
 
   Future<void> setShader(SuperResolutionMode mode, {Player? player}) async {
-    await playback.setShader(
-      mode,
-      player: player,
-    );
+    await playback.setShader(mode, player: player);
   }
 
   /// Batch 285 (#5): audio-only mode — disables the
@@ -353,9 +368,7 @@ class PlayerController implements Disposable {
       return;
     }
     try {
-      await player.setVideoTrack(
-        enabled ? VideoTrack.no() : VideoTrack.auto(),
-      );
+      await player.setVideoTrack(enabled ? VideoTrack.no() : VideoTrack.auto());
     } catch (e) {
       AnikumoLogger().w('PlayerController: setVideoTrack failed', error: e);
     }
@@ -369,9 +382,17 @@ class PlayerController implements Disposable {
     unawaited(GStorage.putSetting(SettingsKeys.eyeCareLevel, clamped));
   }
 
-  Future<void> setPlaybackSpeed(double playerSpeed) async {
-    // Batch 15 (G6): remember the speed for this anime.
-    PerAnimePlayStore.saveSpeed(bangumiId, playerSpeed);
+  Future<void> setPlaybackSpeed(
+    double playerSpeed, {
+    bool remember = true,
+  }) async {
+    if (!PerAnimePlayStore.validSpeed(playerSpeed)) return;
+    // Persistence must never prevent playback, even with unavailable storage.
+    if (remember) {
+      try {
+        await PerAnimePlayStore.saveSpeed(bangumiId, playerSpeed);
+      } catch (_) {}
+    }
     await playback.setPlaybackSpeed(playerSpeed);
     try {
       updateDanmakuSpeed();
@@ -477,6 +498,7 @@ class PlayerController implements Disposable {
       return;
     }
     liveTranslateEnabled.dispose();
+    subtitleOverlayEnabled.dispose();
     screenshots.dispose();
     final shutdown = _shutdownResources();
     _shutdownFuture = shutdown;
@@ -492,10 +514,7 @@ class PlayerController implements Disposable {
   }
 
   Future<void> _shutdownResources() async {
-    await Future.wait([
-      _releasePlaybackResources(),
-      syncplay.dispose(),
-    ]);
+    await Future.wait([_releasePlaybackResources(), syncplay.dispose()]);
   }
 
   Future<void> _releasePlaybackResources() async {
@@ -546,27 +565,28 @@ class PlayerController implements Disposable {
   }
 
   Future<void> createSyncPlayRoom(
-      String room,
-      String username,
-      Future<void> Function(int episode, {int currentRoad, int offset})
-          changeEpisode) async {
-    await syncplay.createRoom(
-      room,
-      username,
-      changeEpisode,
-    );
+    String room,
+    String username,
+    Future<void> Function(int episode, {int currentRoad, int offset})
+    changeEpisode,
+  ) async {
+    await syncplay.createRoom(room, username, changeEpisode);
   }
 
-  void setSyncPlayCurrentPosition(
-      {bool? forceSyncPlaying, double? forceSyncPosition}) {
+  void setSyncPlayCurrentPosition({
+    bool? forceSyncPlaying,
+    double? forceSyncPosition,
+  }) {
     syncplay.setCurrentPosition(
       forceSyncPlaying: forceSyncPlaying,
       forceSyncPosition: forceSyncPosition,
     );
   }
 
-  Future<void> setSyncPlayPlayingBangumi(
-      {bool? forceSyncPlaying, double? forceSyncPosition}) async {
+  Future<void> setSyncPlayPlayingBangumi({
+    bool? forceSyncPlaying,
+    double? forceSyncPosition,
+  }) async {
     await syncplay.setPlayingBangumi(
       forceSyncPlaying: forceSyncPlaying,
       forceSyncPosition: forceSyncPosition,

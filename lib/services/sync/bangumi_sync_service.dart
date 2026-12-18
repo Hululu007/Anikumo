@@ -1,4 +1,5 @@
 import 'package:anikumo/services/i18n/app_strings.dart';
+import 'token_expiry.dart';
 import 'package:flutter/foundation.dart';
 import 'package:anikumo/modules/collect/collect_sync_merger.dart';
 import 'package:anikumo/services/storage/storage.dart';
@@ -40,7 +41,10 @@ class BangumiSyncService extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> ping() => _operations.run(_connectConfiguredToken);
+  Future<void> ping() => _operations.run(() async {
+    await _connectConfiguredToken();
+    await TokenExpiry.reconnected('Bangumi');
+  });
 
   Future<void> setEnabled(bool enabled) {
     return _operations.run(() async {
@@ -94,6 +98,7 @@ class BangumiSyncService extends ChangeNotifier {
       try {
         final name = await _validateToken(token);
         await GStorage.putSetting(SettingsKeys.bangumiAccessToken, token);
+        await TokenExpiry.reconnected('Bangumi');
         _verifiedToken = token;
         _username = name;
         _lastError = null;
@@ -173,10 +178,7 @@ class BangumiSyncService extends ChangeNotifier {
   Future<bool> syncCollectibleWhenIdle(int bangumiId, int localType) {
     return _operations.run(() async {
       if (!initialized) await _connectConfiguredToken();
-      return BangumiApi.updateBangumiByType(
-        bangumiId,
-        localType,
-      );
+      return BangumiApi.updateBangumiByType(bangumiId, localType);
     });
   }
 
@@ -233,7 +235,9 @@ class BangumiSyncService extends ChangeNotifier {
             );
             if (!updated) {
               onProgress?.call(S.t('上传本地新增状态失败'), syncedCount, totalOperations);
-              throw Exception(S.f('同步失败：条目 {} 上传到 Bangumi 失败', [upload.bangumiId]));
+              throw Exception(
+                S.f('同步失败：条目 {} 上传到 Bangumi 失败', [upload.bangumiId]),
+              );
             }
             syncedCount++;
             onProgress?.call(S.t('正在上传本地新增状态'), syncedCount, totalOperations);
@@ -251,28 +255,42 @@ class BangumiSyncService extends ChangeNotifier {
 
         if (mergePlan.conflictUploads.isNotEmpty) {
           onProgress?.call(
-              S.f('{}：正在上传冲突状态', [S.t(priority.label)]), syncedCount, totalOperations);
+            S.f('{}：正在上传冲突状态', [S.t(priority.label)]),
+            syncedCount,
+            totalOperations,
+          );
           for (final upload in mergePlan.conflictUploads) {
             final updated = await BangumiApi.updateBangumiByType(
               upload.bangumiId,
               upload.type,
             );
             if (!updated) {
-              throw Exception(S.f('同步失败：条目 {} 上传到 Bangumi 失败', [upload.bangumiId]));
+              throw Exception(
+                S.f('同步失败：条目 {} 上传到 Bangumi 失败', [upload.bangumiId]),
+              );
             }
             syncedCount++;
             onProgress?.call(
-                S.f('{}：正在上传冲突状态', [S.t(priority.label)]), syncedCount, totalOperations);
+              S.f('{}：正在上传冲突状态', [S.t(priority.label)]),
+              syncedCount,
+              totalOperations,
+            );
           }
         }
         if (mergePlan.conflictLocalUpdates.isNotEmpty) {
           onProgress?.call(
-              S.f('{}：正在更新本地冲突状态', [S.t(priority.label)]), syncedCount, totalOperations);
+            S.f('{}：正在更新本地冲突状态', [S.t(priority.label)]),
+            syncedCount,
+            totalOperations,
+          );
           for (final mutation in mergePlan.conflictLocalUpdates) {
             await _applyLocalMutation(mutation);
             syncedCount++;
             onProgress?.call(
-                S.f('{}：正在更新本地冲突状态', [S.t(priority.label)]), syncedCount, totalOperations);
+              S.f('{}：正在更新本地冲突状态', [S.t(priority.label)]),
+              syncedCount,
+              totalOperations,
+            );
           }
         }
         onProgress?.call(S.t('Bangumi 状态同步完成'), 1, 1);

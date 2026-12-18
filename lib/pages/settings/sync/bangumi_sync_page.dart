@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:anikumo/services/sync/token_expiry.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:anikumo/bean/settings/settings_detail_scaffold.dart';
@@ -37,8 +38,9 @@ class _BangumiSyncPageState extends State<BangumiSyncPage> {
   @override
   void initState() {
     super.initState();
-    _tokenController.text =
-        GStorage.getSetting(SettingsKeys.bangumiAccessToken);
+    _tokenController.text = GStorage.getSetting(
+      SettingsKeys.bangumiAccessToken,
+    );
   }
 
   @override
@@ -64,14 +66,14 @@ class _BangumiSyncPageState extends State<BangumiSyncPage> {
     try {
       await _bangumi.saveToken(_tokenController.text);
       if (mounted) {
-        _tokenController.text =
-            GStorage.getSetting(SettingsKeys.bangumiAccessToken);
+        _tokenController.text = GStorage.getSetting(
+          SettingsKeys.bangumiAccessToken,
+        );
         _tokenStatus = S.f('已连接 {}', [_bangumi.username]);
       }
     } catch (e) {
       if (mounted) {
-        _tokenError =
-            S.f('{}。修改未保存', [BangumiSyncService.describeError(e)]);
+        _tokenError = S.f('{}。修改未保存', [BangumiSyncService.describeError(e)]);
       }
     } finally {
       if (mounted) setState(() => _action = null);
@@ -134,8 +136,9 @@ class _BangumiSyncPageState extends State<BangumiSyncPage> {
             _message = total > 0
                 ? S.f('{} · {} / {}', [message, current, total])
                 : message;
-            _progress =
-                total > 0 ? (current / total).clamp(0.0, 1.0).toDouble() : null;
+            _progress = total > 0
+                ? (current / total).clamp(0.0, 1.0).toDouble()
+                : null;
           });
         },
       );
@@ -150,232 +153,245 @@ class _BangumiSyncPageState extends State<BangumiSyncPage> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: _bangumi,
-        builder: (context, _) {
-          final configured =
-              GStorage.getSetting(SettingsKeys.bangumiAccessToken)
-                  .trim()
-                  .isNotEmpty;
-          final enabled = GStorage.getSetting(SettingsKeys.bangumiSyncEnable);
-          final priority = BangumiSyncPriority.fromValue(
-              GStorage.getSetting(SettingsKeys.bangumiSyncPriority));
-          final showToast =
-              GStorage.getSetting(SettingsKeys.bangumiImmediateSyncToastEnable);
-          final message =
-              _message ?? (_tokenError == null ? _bangumi.lastError : null);
-          return PopScope(
-            canPop: !_busy,
-            child: SettingsDetailScaffold(
-              title: Text(S.t('追番同步')),
-              body: SyncPageBody(
-                maxWidth: 720,
-                children: [
-                  SyncPageIntro(
-                    icon: AnikumoIcons.bookmarks_rounded,
-                    title: 'Bangumi',
-                    description: S.t('同步想看、在看、看过等追番状态。'),
-                  ),
-                  _accountCard(configured),
-                  _syncControls(configured, enabled),
-                  StateActionButton(
-                    onPressed: enabled && configured && !_busy ? _sync : null,
-                    text: _action == _BangumiAction.sync
-                        ? S.t('正在同步追番…')
-                        : S.t('立即同步追番'),
-                    icon: AnikumoIcons.sync_rounded,
-                  ),
-                  if (message != null)
-                    SyncFeedback(
-                      message: message,
-                      error: _failed || _bangumi.lastError != null,
-                      busy: _action == _BangumiAction.sync,
-                      progress: _progress,
-                    ),
-                  TonalCard(
-                    child: ExpansionTile(
-                      shape: const Border(),
-                      collapsedShape: const Border(),
-                      leading: const Icon(AnikumoIcons.tune_rounded),
-                      title: Text(S.t('同步偏好')),
-                      subtitle: Text(S.f('状态冲突时：{}', [priority.label])),
-                      tilePadding: const EdgeInsets.symmetric(
-                          horizontal: 20, vertical: 4),
-                      childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                      children: [
-                        RadioGroup<BangumiSyncPriority>(
-                          groupValue: priority,
-                          onChanged: (value) async {
-                            if (value == null || _busy) return;
-                            await GStorage.putSetting(
-                                SettingsKeys.bangumiSyncPriority, value.value);
-                            if (mounted) setState(() {});
-                          },
-                          child: Column(
-                            children: [
-                              for (final option in BangumiSyncPriority.values)
-                                RadioListTile<BangumiSyncPriority>(
-                                  value: option,
-                                  enabled: !_busy,
-                                  title: Text(switch (option) {
-                                    BangumiSyncPriority.localFirst =>
-                                      S.t('以本机为准'),
-                                    BangumiSyncPriority.bangumiFirst =>
-                                      S.t('以 Bangumi 为准'),
-                                    BangumiSyncPriority.timeFirst =>
-                                      S.t('保留最近更新'),
-                                  }),
-                                  subtitle: Text(switch (option) {
-                                    BangumiSyncPriority.localFirst =>
-                                      S.t('用本机状态更新 Bangumi'),
-                                    BangumiSyncPriority.bangumiFirst =>
-                                      S.t('用 Bangumi 状态更新本机'),
-                                    BangumiSyncPriority.timeFirst =>
-                                      S.t('比较两边的更新时间'),
-                                  }),
-                                ),
-                            ],
-                          ),
-                        ),
-                        const Divider(indent: 16, endIndent: 16),
-                        SwitchListTile(
-                          title: Text(S.t('同步结果提示')),
-                          subtitle: Text(S.t('修改追番状态后显示同步结果')),
-                          value: showToast,
-                          onChanged: _busy
-                              ? null
-                              : (value) async {
-                                  await GStorage.putSetting(
-                                    SettingsKeys
-                                        .bangumiImmediateSyncToastEnable,
-                                    value,
-                                  );
-                                  if (mounted) setState(() {});
-                                },
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
+    listenable: Listenable.merge([_bangumi, TokenExpiry.revision]),
+    builder: (context, _) {
+      final configured = GStorage.getSetting(
+        SettingsKeys.bangumiAccessToken,
+      ).trim().isNotEmpty;
+      final enabled = GStorage.getSetting(SettingsKeys.bangumiSyncEnable);
+      final priority = BangumiSyncPriority.fromValue(
+        GStorage.getSetting(SettingsKeys.bangumiSyncPriority),
       );
-
-  Widget _syncControls(bool configured, bool enabled) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SettingsSection(
-            margin: EdgeInsets.zero,
-            tiles: [
-              SettingsTile.switchTile(
-                leading: AnikumoIcons.sync_rounded,
-                title: Text(S.t('自动同步追番')),
-                description: Text(configured
-                    ? S.t('修改追番状态时同步到 Bangumi')
-                    : S.t('请先连接 Bangumi 账号')),
-                initialValue: enabled,
-                enabled: configured && !_busy,
-                onToggle: (value) =>
-                    _connect(() => _bangumi.setEnabled(value ?? !enabled)),
+      final showToast = GStorage.getSetting(
+        SettingsKeys.bangumiImmediateSyncToastEnable,
+      );
+      final message =
+          _message ?? (_tokenError == null ? _bangumi.lastError : null);
+      return PopScope(
+        canPop: !_busy,
+        child: SettingsDetailScaffold(
+          title: Text(S.t('追番同步')),
+          body: SyncPageBody(
+            maxWidth: 720,
+            children: [
+              if (TokenExpiry.isExpired('Bangumi'))
+                SyncFeedback(message: S.t('令牌已过期，请重新连接'), error: true),
+              SyncPageIntro(
+                icon: AnikumoIcons.bookmarks_rounded,
+                title: 'Bangumi',
+                description: S.t('同步想看、在看、看过等追番状态。'),
+              ),
+              _accountCard(configured),
+              _syncControls(configured, enabled),
+              StateActionButton(
+                onPressed: enabled && configured && !_busy ? _sync : null,
+                text: _action == _BangumiAction.sync
+                    ? S.t('正在同步追番…')
+                    : S.t('立即同步追番'),
+                icon: AnikumoIcons.sync_rounded,
+              ),
+              if (message != null)
+                SyncFeedback(
+                  message: message,
+                  error: _failed || _bangumi.lastError != null,
+                  busy: _action == _BangumiAction.sync,
+                  progress: _progress,
+                ),
+              TonalCard(
+                child: ExpansionTile(
+                  shape: const Border(),
+                  collapsedShape: const Border(),
+                  leading: const Icon(AnikumoIcons.tune_rounded),
+                  title: Text(S.t('同步偏好')),
+                  subtitle: Text(S.f('状态冲突时：{}', [priority.label])),
+                  tilePadding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 4,
+                  ),
+                  childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                  children: [
+                    RadioGroup<BangumiSyncPriority>(
+                      groupValue: priority,
+                      onChanged: (value) async {
+                        if (value == null || _busy) return;
+                        await GStorage.putSetting(
+                          SettingsKeys.bangumiSyncPriority,
+                          value.value,
+                        );
+                        if (mounted) setState(() {});
+                      },
+                      child: Column(
+                        children: [
+                          for (final option in BangumiSyncPriority.values)
+                            RadioListTile<BangumiSyncPriority>(
+                              value: option,
+                              enabled: !_busy,
+                              title: Text(switch (option) {
+                                BangumiSyncPriority.localFirst => S.t('以本机为准'),
+                                BangumiSyncPriority.bangumiFirst => S.t(
+                                  '以 Bangumi 为准',
+                                ),
+                                BangumiSyncPriority.timeFirst => S.t('保留最近更新'),
+                              }),
+                              subtitle: Text(switch (option) {
+                                BangumiSyncPriority.localFirst => S.t(
+                                  '用本机状态更新 Bangumi',
+                                ),
+                                BangumiSyncPriority.bangumiFirst => S.t(
+                                  '用 Bangumi 状态更新本机',
+                                ),
+                                BangumiSyncPriority.timeFirst => S.t(
+                                  '比较两边的更新时间',
+                                ),
+                              }),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const Divider(indent: 16, endIndent: 16),
+                    SwitchListTile(
+                      title: Text(S.t('同步结果提示')),
+                      subtitle: Text(S.t('修改追番状态后显示同步结果')),
+                      value: showToast,
+                      onChanged: _busy
+                          ? null
+                          : (value) async {
+                              await GStorage.putSetting(
+                                SettingsKeys.bangumiImmediateSyncToastEnable,
+                                value,
+                              );
+                              if (mounted) setState(() {});
+                            },
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
-          if (configured)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 8, 0),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      _action == _BangumiAction.connect || _bangumi.isConnecting
-                          ? S.t('正在连接…')
-                          : _bangumi.initialized
-                              ? S.f('已连接 · {}', [_bangumi.username])
-                              : S.t('尚未验证连接'),
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  TextButton(
-                    onPressed: _busy ? null : () => _connect(_bangumi.ping),
-                    child: Text(
-                        _bangumi.lastError != null ? S.t('重试连接') : S.t('测试连接')),
-                  ),
-                ],
-              ),
-            ),
-        ],
+        ),
       );
+    },
+  );
+
+  Widget _syncControls(bool configured, bool enabled) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      SettingsSection(
+        margin: EdgeInsets.zero,
+        tiles: [
+          SettingsTile.switchTile(
+            leading: AnikumoIcons.sync_rounded,
+            title: Text(S.t('自动同步追番')),
+            description: Text(
+              configured ? S.t('修改追番状态时同步到 Bangumi') : S.t('请先连接 Bangumi 账号'),
+            ),
+            initialValue: enabled,
+            enabled: configured && !_busy,
+            onToggle: (value) =>
+                _connect(() => _bangumi.setEnabled(value ?? !enabled)),
+          ),
+        ],
+      ),
+      if (configured)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 8, 0),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _action == _BangumiAction.connect || _bangumi.isConnecting
+                      ? S.t('正在连接…')
+                      : _bangumi.initialized
+                      ? S.f('已连接 · {}', [_bangumi.username])
+                      : S.t('尚未验证连接'),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+              const SizedBox(width: 8),
+              TextButton(
+                onPressed: _busy ? null : () => _connect(_bangumi.ping),
+                child: Text(
+                  _bangumi.lastError != null ? S.t('重试连接') : S.t('测试连接'),
+                ),
+              ),
+            ],
+          ),
+        ),
+    ],
+  );
 
   Widget _accountCard(bool configured) => TonalCard(
-        child: ExpansionTile(
-          initiallyExpanded: !configured,
-          maintainState: true,
-          shape: const Border(),
-          collapsedShape: const Border(),
-          tilePadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-          childrenPadding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-          leading: const Icon(AnikumoIcons.account_circle_outlined),
-          title: Text(configured ? S.t('Bangumi 账号') : S.t('连接 Bangumi 账号')),
-          subtitle: Text(_bangumi.initialized
-              ? _bangumi.username
-              : configured
-                  ? S.t('已保存授权信息')
-                  : S.t('使用 Access Token 授权')),
-          children: [
-            const SizedBox(height: 12),
-            TextField(
-              controller: _tokenController,
-              enabled: !_busy,
-              obscureText: !_passwordVisible,
-              autocorrect: false,
-              enableSuggestions: false,
-              onChanged: (_) => setState(() {
-                _tokenError = null;
-                _tokenStatus = null;
-              }),
-              onSubmitted: (_) => _saveToken(),
-              decoration: InputDecoration(
-                labelText: 'Access Token',
-                errorText: _tokenError,
-                errorMaxLines: 5,
-                helperText: _action == _BangumiAction.verify
-                    ? S.t('正在验证…')
-                    : _tokenStatus,
-                helperMaxLines: 3,
-                border: const OutlineInputBorder(),
-                suffixIcon: IconButton(
-                  tooltip: _passwordVisible ? S.t('隐藏授权码') : S.t('显示授权码'),
-                  onPressed: () =>
-                      setState(() => _passwordVisible = !_passwordVisible),
-                  icon: Icon(_passwordVisible
-                      ? AnikumoIcons.visibility_off_rounded
-                      : AnikumoIcons.visibility_rounded),
-                ),
+    child: ExpansionTile(
+      initiallyExpanded: !configured,
+      maintainState: true,
+      shape: const Border(),
+      collapsedShape: const Border(),
+      tilePadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+      childrenPadding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+      leading: const Icon(AnikumoIcons.account_circle_outlined),
+      title: Text(configured ? S.t('Bangumi 账号') : S.t('连接 Bangumi 账号')),
+      subtitle: Text(
+        _bangumi.initialized
+            ? _bangumi.username
+            : configured
+            ? S.t('已保存授权信息')
+            : S.t('使用 Access Token 授权'),
+      ),
+      children: [
+        const SizedBox(height: 12),
+        TextField(
+          controller: _tokenController,
+          enabled: !_busy,
+          obscureText: !_passwordVisible,
+          autocorrect: false,
+          enableSuggestions: false,
+          onChanged: (_) => setState(() {
+            _tokenError = null;
+            _tokenStatus = null;
+          }),
+          onSubmitted: (_) => _saveToken(),
+          decoration: InputDecoration(
+            labelText: 'Access Token',
+            errorText: _tokenError,
+            errorMaxLines: 5,
+            helperText: _action == _BangumiAction.verify
+                ? S.t('正在验证…')
+                : _tokenStatus,
+            helperMaxLines: 3,
+            border: const OutlineInputBorder(),
+            suffixIcon: IconButton(
+              tooltip: _passwordVisible ? S.t('隐藏授权码') : S.t('显示授权码'),
+              onPressed: () =>
+                  setState(() => _passwordVisible = !_passwordVisible),
+              icon: Icon(
+                _passwordVisible
+                    ? AnikumoIcons.visibility_off_rounded
+                    : AnikumoIcons.visibility_rounded,
               ),
             ),
-            const SizedBox(height: 16),
-            Wrap(
-              alignment: WrapAlignment.end,
-              spacing: 12,
-              runSpacing: 8,
-              children: [
-                TextButton.icon(
-                  onPressed: _busy ? null : _getToken,
-                  icon: const Icon(AnikumoIcons.open_in_new_rounded, size: 18),
-                  label: Text(S.t('获取授权码')),
-                ),
-                StateActionButton.tonal(
-                  onPressed: _busy ? null : _saveToken,
-                  text: _action == _BangumiAction.verify
-                      ? S.t('正在验证…')
-                      : S.t('验证并保存'),
-                  icon: AnikumoIcons.check_rounded,
-                ),
-              ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        Wrap(
+          alignment: WrapAlignment.end,
+          spacing: 12,
+          runSpacing: 8,
+          children: [
+            TextButton.icon(
+              onPressed: _busy ? null : _getToken,
+              icon: const Icon(AnikumoIcons.open_in_new_rounded, size: 18),
+              label: Text(S.t('获取授权码')),
+            ),
+            StateActionButton.tonal(
+              onPressed: _busy ? null : _saveToken,
+              text: _action == _BangumiAction.verify
+                  ? S.t('正在验证…')
+                  : S.t('验证并保存'),
+              icon: AnikumoIcons.check_rounded,
             ),
           ],
         ),
-      );
+      ],
+    ),
+  );
 }

@@ -63,6 +63,32 @@ ZoneSyncDecision decideZoneSync({
       : ZoneSyncDecision.download;
 }
 
+/// Batch 297 (#25): the sync decision honouring a
+/// rollback. When the local payload is exactly the
+/// rolled-back version ([pendingUploadHash]) and the
+/// server differs, upload wins over the normal
+/// hash-ledger decision — otherwise a download would
+/// silently undo the rollback.
+ZoneSyncDecision decideZoneSyncWithRollback({
+  required String localHash,
+  required String? remoteHash,
+  required String lastSyncedHash,
+  required bool localIsEmpty,
+  required String pendingUploadHash,
+}) {
+  if (pendingUploadHash.isNotEmpty &&
+      localHash == pendingUploadHash &&
+      remoteHash != localHash) {
+    return ZoneSyncDecision.upload;
+  }
+  return decideZoneSync(
+    localHash: localHash,
+    remoteHash: remoteHash,
+    lastSyncedHash: lastSyncedHash,
+    localIsEmpty: localIsEmpty,
+  );
+}
+
 class ZoneBundle {
   final String zone;
   final int updatedAtMs;
@@ -311,6 +337,47 @@ abstract final class ZoneSyncService {
     }
   }
 
+  /// Batch 297 (#25): exact apply for rollback. Same
+  /// as [applyPayload] for manga/novel; for film it
+  /// also removes favorites that are not in the
+  /// snapshot (the sync apply is union-only and could
+  /// never undo an added favorite).
+  static Future<void> applyPayloadExact(
+    String zone,
+    Map<String, String> payload,
+  ) async {
+    if (zone != 'film') {
+      await applyPayload(zone, payload);
+      return;
+    }
+    final parsed =
+        parseFilmFavoritesImport(payload['favoritesExport'] ?? '');
+    final wanted = <String, Map<String, dynamic>>{};
+    if (parsed is FilmFavoritesSnapshots) {
+      for (final snapshot in parsed.snapshots) {
+        try {
+          wanted[TVSeries.mediaFromJson(snapshot).id] = snapshot;
+        } catch (_) {}
+      }
+    }
+    final engine = await VideoEngineService.instance.engine();
+    for (final favorite in await engine.favorites.list()) {
+      if (!wanted.containsKey(favorite.mediaId)) {
+        await engine.favorites.remove(favorite.mediaId);
+      }
+    }
+    for (final snapshot in wanted.values) {
+      try {
+        final item = TVSeries.mediaFromJson(snapshot);
+        if (!await engine.favorites.isFavorite(item.id)) {
+          await engine.favorites.add(item);
+        }
+      } catch (e) {
+        AnikumoLogger().w('ZoneSync: film rollback skipped one', error: e);
+      }
+    }
+  }
+
   // ------------------------------------------------------------
   // Sync state ledger
   // ------------------------------------------------------------
@@ -336,6 +403,23 @@ abstract final class ZoneSyncService {
       'syncedHash': hash,
       'at': DateTime.now().millisecondsSinceEpoch,
     };
+    await GStorage.putSetting(
+      SettingsKeys.zoneSyncStateJson,
+      jsonEncode(state),
+    );
+  }
+
+  /// Batch 297 (#25): hash of a rolled-back payload
+  /// waiting to be uploaded ('' when none). Cleared
+  /// by [markSynced] after the upload lands.
+  static String pendingUploadHash(String zone) =>
+      _state()[zone]?['pendingUploadHash']?.toString() ?? '';
+
+  static Future<void> markPendingUpload(String zone, String hash) async {
+    final state = _state();
+    final entry = (state[zone] as Map?)?.cast<String, dynamic>() ?? {};
+    entry['pendingUploadHash'] = hash;
+    state[zone] = entry;
     await GStorage.putSetting(
       SettingsKeys.zoneSyncStateJson,
       jsonEncode(state),

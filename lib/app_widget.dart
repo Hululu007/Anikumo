@@ -11,6 +11,7 @@ import 'package:anikumo/services/privacy/app_lock.dart';
 import 'package:anikumo/services/storage/storage.dart';
 import 'package:anikumo/services/ui/app_extras.dart';
 import 'package:anikumo/services/ui/custom_font.dart';
+import 'package:anikumo/services/ui/theme_color_choice.dart';
 import 'package:tray_manager/tray_manager.dart';
 import 'package:anikumo/services/logging/logger.dart';
 import 'package:anikumo/services/network/metered_network_service.dart';
@@ -155,14 +156,13 @@ class _AppWidgetState extends State<AppWidget>
   }
 
   Color _storedThemeColor() {
-    final defaultThemeColor = GStorage.getSetting(SettingsKeys.themeColor);
-    if (defaultThemeColor == 'default') {
-      // anikumo's signature iris violet (batch 14 chose it, batch
-      // 29 evolved it — see bean/theme/signature.dart). Users
-      // who picked their own color keep it untouched.
-      return Signature.primary;
-    }
-    return Color(int.parse(defaultThemeColor, radix: 16));
+    // 'default' (or a malformed stored value) reads as
+    // the signature iris violet; a picked preset/custom
+    // color is kept untouched (batch 297, #18).
+    return parseThemeColorSetting(
+          GStorage.getSetting(SettingsKeys.themeColor),
+        ) ??
+        Signature.primary;
   }
 
   ThemeData _buildAppTheme({

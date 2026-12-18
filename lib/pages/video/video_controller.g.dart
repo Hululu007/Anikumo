@@ -250,6 +250,8 @@ mixin _$VideoPageController on _VideoPageController, Store {
     bool externalPlayback = false,
     Map<String, String>? localPathsByKey,
     ExternalReviewsLoader? externalReviews,
+    ExternalPlaybackProgress? onProgress,
+    ExternalOffsetResolver? offsetForEpisode,
   }) {
     final _$actionInfo = _$_VideoPageControllerActionController.startAction(
       name: '_VideoPageController._initForOfflinePlayback',
@@ -264,6 +266,8 @@ mixin _$VideoPageController on _VideoPageController, Store {
         externalPlayback: externalPlayback,
         localPathsByKey: localPathsByKey,
         externalReviews: externalReviews,
+        onProgress: onProgress,
+        offsetForEpisode: offsetForEpisode,
       );
     } finally {
       _$_VideoPageControllerActionController.endAction(_$actionInfo);

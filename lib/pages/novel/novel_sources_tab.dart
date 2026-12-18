@@ -71,8 +71,7 @@ class _NovelSourcesTabState extends State<NovelSourcesTab> {
     }
     setState(() => _busyKey = busyKey);
     try {
-      final (added, probe) =
-          await NovelSources.importFromUrlDiagnosed(url);
+      final (added, probe) = await NovelSources.importFromUrlDiagnosed(url);
       AnikumoDialog.showToast(message: _importMessage(added, probe));
     } catch (e) {
       AnikumoDialog.showToast(message: S.f('导入失败：{}', [e]));
@@ -91,12 +90,10 @@ class _NovelSourcesTabState extends State<NovelSourcesTab> {
     if (total > 0) {
       return S.f('已导入 {} 个', [total]) +
           (rssAdded > 0
-              ? S.f('（书源 {} · 订阅源 {}，在下方「订阅源」里打开）',
-                  [bookAdded, rssAdded])
+              ? S.f('（书源 {} · 订阅源 {}，在下方「订阅源」里打开）', [bookAdded, rssAdded])
               : S.t('书源')) +
           (probe.encrypted > 0
-              ? S.f('（其中 {} 个含加密规则，可能无法完整使用）',
-                  [probe.encrypted])
+              ? S.f('（其中 {} 个含加密规则，可能无法完整使用）', [probe.encrypted])
               : '');
     }
     if (probe.foreignPack) {
@@ -106,8 +103,7 @@ class _NovelSourcesTabState extends State<NovelSourcesTab> {
       return S.t('无法识别这个格式（支持书源/订阅源 JSON，含 base16、base64 压缩格式）');
     }
     if (probe.recognized == 0 && probe.rss == 0) {
-      return S.f('识别到 {} 条内容，但都缺少源名或地址，未能导入',
-          [probe.entries]);
+      return S.f('识别到 {} 条内容，但都缺少源名或地址，未能导入', [probe.entries]);
     }
     return S.t('没有新的内容（都已存在）');
   }
@@ -127,9 +123,7 @@ class _NovelSourcesTabState extends State<NovelSourcesTab> {
       if (!mounted) return;
       setState(() => _busyKey = null);
       if (candidates.isEmpty) {
-        AnikumoDialog.showToast(
-          message: S.t('这个仓库目录里没有 .json/.txt 书源文件'),
-        );
+        AnikumoDialog.showToast(message: S.t('这个仓库目录里没有 .json/.txt 书源文件'));
         return;
       }
       final picked = await showGithubFilePicker(
@@ -149,12 +143,12 @@ class _NovelSourcesTabState extends State<NovelSourcesTab> {
         }
       }
       AnikumoDialog.showToast(
-        message: S.f('已导入 {} 个书源', [total]) +
+        message:
+            S.f('已导入 {} 个书源', [total]) +
             (failed > 0 ? S.f('，{} 个文件导入失败', [failed]) : ''),
       );
     } catch (e) {
-      AnikumoDialog.showToast(
-          message: S.f('导入失败：{}', [friendlyError(e)]));
+      AnikumoDialog.showToast(message: S.f('导入失败：{}', [friendlyError(e)]));
     } finally {
       if (mounted) setState(() => _busyKey = null);
     }
@@ -224,8 +218,7 @@ class _NovelSourcesTabState extends State<NovelSourcesTab> {
       try {
         final added = await NovelSources.importFromTextSplit(text);
         AnikumoDialog.showToast(
-          message:
-              _importMessage(added, NovelSources.probeImport(text)),
+          message: _importMessage(added, NovelSources.probeImport(text)),
         );
       } catch (e) {
         AnikumoDialog.showToast(message: S.f('导入失败：{}', [e]));
@@ -234,6 +227,47 @@ class _NovelSourcesTabState extends State<NovelSourcesTab> {
       }
     } else {
       await _importUrl(text, 'url');
+    }
+  }
+
+  Future<void> _checkSourceUpdate(NovelSource source) async {
+    setState(() => _busyKey = source.id);
+    try {
+      final update = await NovelSources.checkSourceUpdate(source.id);
+      if (!mounted) return;
+      if (update == null) {
+        AnikumoDialog.showToast(message: S.t('无 URL 来源，无法检查更新'));
+        return;
+      }
+      if (!update.changed) {
+        AnikumoDialog.showToast(message: S.t('书源内容未变化'));
+        return;
+      }
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(S.t('书源有更新')),
+          content: Text(S.f('覆盖更新书源「{}」？', [source.name])),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(S.t('取消')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(S.t('覆盖更新书源')),
+            ),
+          ],
+        ),
+      );
+      if (confirmed == true) {
+        await NovelSources.applySourceUpdate(update);
+        AnikumoDialog.showToast(message: S.t('书源已更新'));
+      }
+    } catch (e) {
+      AnikumoDialog.showToast(message: S.f('检查书源更新失败：{}', [friendlyError(e)]));
+    } finally {
+      if (mounted) setState(() => _busyKey = null);
     }
   }
 
@@ -250,17 +284,30 @@ class _NovelSourcesTabState extends State<NovelSourcesTab> {
         onPressed: () => context.pushNamed('/novel/features'),
       );
     }
+    final canCheck = NovelSources.origins()[source.id]?.canCheck ?? false;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (source is LegadoNovelSource)
+          IconButton(
+            tooltip: canCheck ? S.t('检查更新') : S.t('无 URL 来源，无法检查更新'),
+            icon: Icon(canCheck ? Icons.system_update_alt : Icons.link_off),
+            onPressed: _busyKey != null
+                ? null
+                : () {
+                    if (canCheck) {
+                      _checkSourceUpdate(source);
+                    } else {
+                      AnikumoDialog.showToast(message: S.t('无 URL 来源，无法检查更新'));
+                    }
+                  },
+          ),
         if (source.loginUrl.isNotEmpty)
           IconButton(
             tooltip: S.t('登录此源'),
             icon: const Icon(AnikumoIcons.login),
-            onPressed: () => context.pushNamed(
-              '/novel/login',
-              arguments: source.id,
-            ),
+            onPressed: () =>
+                context.pushNamed('/novel/login', arguments: source.id),
           ),
         if (source is LegadoNovelSource)
           Icon(
@@ -307,8 +354,7 @@ class _NovelSourcesTabState extends State<NovelSourcesTab> {
       context: context,
       builder: (context) => AlertDialog(
         title: Text(S.t('删除书源')),
-        content: Text(S.f('确定要删除选中的 {} 个书源吗？此操作不可恢复。',
-            [ids.length])),
+        content: Text(S.f('确定要删除选中的 {} 个书源吗？此操作不可恢复。', [ids.length])),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -336,8 +382,7 @@ class _NovelSourcesTabState extends State<NovelSourcesTab> {
       context: context,
       builder: (context) => AlertDialog(
         title: Text(S.t('全部删除')),
-        content: Text(S.f('确定要删除全部 {} 个已导入书源吗？此操作不可恢复。',
-            [ids.length])),
+        content: Text(S.f('确定要删除全部 {} 个已导入书源吗？此操作不可恢复。', [ids.length])),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -386,8 +431,7 @@ class _NovelSourcesTabState extends State<NovelSourcesTab> {
             ),
           for (final source in sources) ...[
             ListTile(
-              leading: _selecting &&
-                      source.id != LocalNovelSource.sourceId
+              leading: _selecting && source.id != LocalNovelSource.sourceId
                   ? Checkbox(
                       value: _selected.contains(source.id),
                       onChanged: (_) => _toggleSelected(source.id),
@@ -459,8 +503,8 @@ class _NovelSourcesTabState extends State<NovelSourcesTab> {
               trailing: _tileTrailing(source, theme),
               onTap: _selecting
                   ? (source.id == LocalNovelSource.sourceId
-                      ? null
-                      : () => _toggleSelected(source.id))
+                        ? null
+                        : () => _toggleSelected(source.id))
                   : () {
                       // Batch 191: tapping an imported
                       // source expands its info panel in
@@ -485,18 +529,18 @@ class _NovelSourcesTabState extends State<NovelSourcesTab> {
                 source: source,
                 isActive: source.id == activeId,
                 onActivate: () => NovelSources.setActive(source.id),
-                onOpenLogin: () => context.pushNamed(
-                  '/novel/login',
-                  arguments: source.id,
-                ),
+                onOpenLogin: () =>
+                    context.pushNamed('/novel/login', arguments: source.id),
               ),
           ],
           if (_selecting)
             ListTile(
               leading: const Icon(AnikumoIcons.delete_sweep_outlined),
               title: Text(
-                S.f('已选 {} / {} 个',
-                    [effectiveSelected.length, importedIds.length]),
+                S.f('已选 {} / {} 个', [
+                  effectiveSelected.length,
+                  importedIds.length,
+                ]),
               ),
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -562,9 +606,7 @@ class _NovelSourcesTabState extends State<NovelSourcesTab> {
               leading: const Icon(AnikumoIcons.public_rounded),
               title: Text(rss.name),
               subtitle: Text(
-                rss.hasArticleRules
-                    ? S.t('订阅源 · 文章列表')
-                    : S.t('目录型 · 打开网页'),
+                rss.hasArticleRules ? S.t('订阅源 · 文章列表') : S.t('目录型 · 打开网页'),
                 style: theme.textTheme.bodySmall,
               ),
               trailing: Row(
@@ -590,25 +632,23 @@ class _NovelSourcesTabState extends State<NovelSourcesTab> {
                 }
               },
             ),
-          if (sources.any(
-            (s) => NovelSources.isDead(s.id),
-          ))
+          if (sources.any((s) => NovelSources.isDead(s.id)))
             ListTile(
               leading: Icon(
                 AnikumoIcons.cleaning_services_outlined,
                 color: theme.colorScheme.error,
               ),
               title: Text(
-                S.f('清理失效源（{}）',
-                    [sources.where((s) => NovelSources.isDead(s.id)).length]),
+                S.f('清理失效源（{}）', [
+                  sources.where((s) => NovelSources.isDead(s.id)).length,
+                ]),
               ),
               subtitle: Text(
                 S.t('删除已确认不可用的已导入书源'),
                 style: theme.textTheme.bodySmall,
               ),
               onTap: () async {
-                final removed =
-                    await NovelSources.cleanupDeadImported();
+                final removed = await NovelSources.cleanupDeadImported();
                 AnikumoDialog.showToast(
                   message: removed > 0
                       ? S.f('已清理 {} 个失效源', [removed])
@@ -620,13 +660,14 @@ class _NovelSourcesTabState extends State<NovelSourcesTab> {
             secondary: const Icon(AnikumoIcons.auto_delete_outlined),
             title: Text(S.t('自动删除失效书源')),
             subtitle: Text(
-              S.t('书源连续两次确认不可用（域名失效 / 403 / '
-                  '502 / 握手失败）时自动删除'),
+              S.t(
+                '书源连续两次确认不可用（域名失效 / 403 / '
+                '502 / 握手失败）时自动删除',
+              ),
               style: theme.textTheme.bodySmall,
             ),
             value: NovelSources.autoDeleteDeadSources,
-            onChanged: (value) =>
-                NovelSources.setAutoDeleteDeadSources(value),
+            onChanged: (value) => NovelSources.setAutoDeleteDeadSources(value),
           ),
           SwitchListTile(
             secondary: const Icon(Icons.notifications_rounded),
@@ -637,10 +678,7 @@ class _NovelSourcesTabState extends State<NovelSourcesTab> {
             ),
             value: GStorage.getSetting(SettingsKeys.notifyNovelUpdates),
             onChanged: (value) async {
-              await GStorage.putSetting(
-                SettingsKeys.notifyNovelUpdates,
-                value,
-              );
+              await GStorage.putSetting(SettingsKeys.notifyNovelUpdates, value);
               if (value) {
                 await UpdateNotificationService.requestPermission();
                 unawaited(

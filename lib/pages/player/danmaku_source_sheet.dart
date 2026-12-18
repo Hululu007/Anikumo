@@ -18,7 +18,6 @@ import 'package:anikumo/modules/danmaku/danmaku_search_response.dart';
 import 'package:anikumo/pages/player/controller/player_danmaku_controller.dart';
 import 'package:anikumo/request/apis/danmaku_api.dart';
 import 'package:anikumo/request/clients/danmaku_client.dart';
-import 'package:anikumo/services/danmaku/builtin_danmu.dart';
 import 'package:anikumo/services/logging/logger.dart';
 import 'package:anikumo/services/storage/storage.dart';
 import 'package:anikumo/bean/widget/anikumo_icons.dart';
@@ -143,9 +142,7 @@ class _DanmakuSourceSheetState extends State<_DanmakuSourceSheet> {
 
     // Batch 25: without credentials the API can only 403 —
     // skip the doomed request and show the setup guide.
-    // Batch 163: the built-in service needs no setup, so
-    // the guide only appears when neither is available.
-    if (!DanmakuClient.hasCredentials && !BuiltinDanmu.available) {
+    if (!DanmakuClient.hasCredentials) {
       setState(() {
         _loading = false;
         _error = null;

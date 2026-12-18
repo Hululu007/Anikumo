@@ -20,6 +20,7 @@ import 'package:window_manager/window_manager.dart';
 import 'package:anikumo/bean/appbar/drag_to_move_bar.dart' as dtb;
 import 'package:anikumo/bean/widget/anikumo_icons.dart';
 import 'package:anikumo/services/ui/wide_layout.dart';
+import 'package:anikumo/services/ui/immersive_home.dart';
 
 class ScaffoldMenu extends StatefulWidget {
   const ScaffoldMenu({super.key, required this.location});
@@ -48,7 +49,6 @@ const _channels = <(String, String, String)>[
 
 class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
   final _outletKey = GlobalKey<RouterOutletState>();
-  final _channelRailController = ScrollController();
   late int _selectedIndex = menu.indexForPath(widget.location);
 
   @override
@@ -108,23 +108,7 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.location != widget.location) {
       _selectedIndex = menu.indexForPath(widget.location);
-      _scrollChannelIntoView(_selectedIndex);
     }
-  }
-
-  void _scrollChannelIntoView(int index) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_channelRailController.hasClients) return;
-      final target = (index * 78.0 - 120).clamp(
-        0.0,
-        _channelRailController.position.maxScrollExtent,
-      );
-      _channelRailController.animateTo(
-        target,
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeOutCubic,
-      );
-    });
   }
 
   @override
@@ -138,7 +122,6 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
 
   @override
   void dispose() {
-    _channelRailController.dispose();
     rootRouteObserver.unsubscribe(this);
     super.dispose();
   }
@@ -167,7 +150,6 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
     HapticFeedback.selectionClick();
     outlet.navigate('/tab${menu.getPath(index)}/');
     setState(() => _selectedIndex = index);
-    _scrollChannelIntoView(index);
   }
 
   void _handleSystemBack(BuildContext context) {
@@ -246,17 +228,128 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
     );
   }
 
-  // Batch 44 shell: the bottom capsule bar is gone. The
-  // shell is now a masthead （刊头） + a numbered channel
-  // rail on top; content gets the full remaining height.
-  // Glass style now frosts the masthead instead of the bar.
+  // Batch 290 (scheme-1 「沉浸海报流」): portrait keeps
+  // the masthead （刊头： logo / zone entry / search /
+  // history / avatar) and moves channel switching to a
+  // floating frosted capsule over the content's bottom
+  // edge. All seven existing channels ride in the
+  // capsule — no entry added or removed. The outlet's
+  // MediaQuery bottom padding is inflated by the
+  // capsule inset so scrollable pages can clear it.
   Widget _portraitMenu(BuildContext context, int selectedIndex) {
+    final media = MediaQuery.of(context);
     return Scaffold(
       body: Column(
         children: [
           _masthead(context, selectedIndex),
-          Expanded(child: _outlet(context)),
+          Expanded(
+            child: Stack(
+              children: [
+                MediaQuery(
+                  data: media.copyWith(
+                    padding: media.padding.copyWith(
+                      bottom: media.padding.bottom + capsuleContentInset(0),
+                    ),
+                  ),
+                  child: _outlet(context),
+                ),
+                Positioned(
+                  left: kCapsuleSideMargin,
+                  right: kCapsuleSideMargin,
+                  bottom: kCapsuleBottomMargin + media.viewPadding.bottom,
+                  child: _capsuleNav(context, selectedIndex),
+                ),
+              ],
+            ),
+          ),
         ],
+      ),
+    );
+  }
+
+  /// The floating capsule channel nav: backdrop-blurred
+  /// dark glass, accent-selected entry. Dark in both
+  /// app themes — the immersive treatment covers the
+  /// home page and this nav layer only.
+  Widget _capsuleNav(BuildContext context, int selectedIndex) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(kCapsuleHeight / 2),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+        child: Container(
+          height: kCapsuleHeight,
+          decoration: BoxDecoration(
+            color: ImmersivePalette.capsule.withValues(alpha: 0.86),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.09)),
+            borderRadius: BorderRadius.circular(kCapsuleHeight / 2),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x59000000),
+                blurRadius: 24,
+                offset: Offset(0, 6),
+              ),
+            ],
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          child: Row(
+            children: [
+              for (var index = 0; index < _channels.length; index++)
+                Expanded(child: _capsuleItem(context, index, selectedIndex)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _capsuleItem(BuildContext context, int index, int selectedIndex) {
+    final (label, icon, selectedIcon) = _channels[index];
+    final selected = index == selectedIndex;
+    final focused = _focusedChannel == index;
+    final color = selected
+        ? ImmersivePalette.accent
+        : Colors.white.withValues(alpha: 0.62);
+    return InkWell(
+      borderRadius: BorderRadius.circular(24),
+      onTap: () => _selectDestination(index),
+      onFocusChange: (hasFocus) {
+        if (hasFocus && _focusedChannel != index) {
+          setState(() => _focusedChannel = index);
+        }
+      },
+      child: Container(
+        margin: const EdgeInsets.symmetric(vertical: 7, horizontal: 1),
+        decoration: BoxDecoration(
+          color: selected
+              ? ImmersivePalette.accent.withValues(alpha: 0.16)
+              : Colors.transparent,
+          border: Border.all(
+            color: focused ? ImmersivePalette.accent : Colors.transparent,
+            width: 1.5,
+          ),
+          borderRadius: BorderRadius.circular(24),
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            ChannelGlyph(
+              svg: selected ? selectedIcon : icon,
+              size: 20,
+              color: color,
+            ),
+            const SizedBox(height: 2),
+            Text(
+              S.t(label),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: color,
+                fontSize: 10,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -341,7 +434,6 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
                     ),
                   ),
                 ),
-                _channelRail(context, selectedIndex),
               ],
             ),
           ),
@@ -354,97 +446,15 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
     );
   }
 
-  Widget _channelRail(BuildContext context, int selectedIndex) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    return SizedBox(
-      height: 56,
-      child: ListView.builder(
-        controller: _channelRailController,
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        itemCount: _channels.length,
-        itemBuilder: (context, index) {
-          final (label, icon, selectedIcon) = _channels[index];
-          final selected = index == selectedIndex;
-          final focused = _focusedChannel == index;
-          return InkWell(
-            onTap: () => _selectDestination(index),
-            onFocusChange: (hasFocus) {
-              if (hasFocus && _focusedChannel != index) {
-                setState(() => _focusedChannel = index);
-              }
-            },
-            child: Container(
-              decoration: BoxDecoration(
-                border: Border.all(
-                  color: focused ? scheme.primary : Colors.transparent,
-                  width: 2,
-                ),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 11),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        (index + 1).toString().padLeft(2, '0'),
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: selected ? scheme.primary : scheme.outline,
-                          fontWeight: FontWeight.w800,
-                          fontSize: 10,
-                        ),
-                      ),
-                      const SizedBox(width: 5),
-                      ChannelGlyph(
-                        svg: selected ? selectedIcon : icon,
-                        size: 15,
-                        color: selected
-                            ? scheme.onSurface
-                            : scheme.onSurfaceVariant,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    S.t(label),
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
-                      color: selected
-                          ? scheme.onSurface
-                          : scheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 220),
-                    curve: Curves.easeOutCubic,
-                    height: 3,
-                    width: selected ? 30 : 0,
-                    decoration: BoxDecoration(
-                      color: scheme.primary,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
   // Batch 44: landscape keeps a left rail, but it speaks
   // the same editorial language as the portrait channel
   // rail — numbered channels down a hairline, not the
   // stock Material rail.
-  Widget _sideMenu(BuildContext context, int selectedIndex,
-      {bool wide = false}) {
+  Widget _sideMenu(
+    BuildContext context,
+    int selectedIndex, {
+    bool wide = false,
+  }) {
     const borderRadius = BorderRadius.only(
       topLeft: Radius.circular(16),
       bottomLeft: Radius.circular(16),

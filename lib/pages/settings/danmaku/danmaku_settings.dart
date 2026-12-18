@@ -37,7 +37,6 @@ class _DanmakuSettingsPageState extends State<DanmakuSettingsPage> {
   late bool danmakuGamerSource;
   late bool danmakuDanDanSource;
   late bool danmakuFollowSpeed;
-  late bool danmakuBuiltinEnabled;
 
   @override
   void didChangeDependencies() {
@@ -79,8 +78,6 @@ class _DanmakuSettingsPageState extends State<DanmakuSettingsPage> {
         GStorage.getSetting<bool>(SettingsKeys.danmakuDanDanSource);
     danmakuFollowSpeed =
         GStorage.getSetting<bool>(SettingsKeys.danmakuFollowSpeed);
-    danmakuBuiltinEnabled =
-        GStorage.getSetting<bool>(SettingsKeys.danmakuBuiltinEnabled);
   }
 
   Future<void> resetDanmakuSettings() async {
@@ -172,22 +169,6 @@ class _DanmakuSettingsPageState extends State<DanmakuSettingsPage> {
           SettingsSection(
             title: Text(S.t('弹幕服务')),
             tiles: [
-              // Batch 163: the built-in service's only UI —
-              // a switch. No address, no key, nothing else
-              // about it appears anywhere in the app.
-              SettingsTile.switchTile(
-                leading: AnikumoIcons.cloud_rounded,
-                title: Text(S.t('内置弹幕服务')),
-                description: Text(S.t('主线路不可用时自动切换使用')),
-                initialValue: danmakuBuiltinEnabled,
-                onToggle: (value) async {
-                  danmakuBuiltinEnabled = value ?? !danmakuBuiltinEnabled;
-                  await GStorage.putSetting<bool>(
-                      SettingsKeys.danmakuBuiltinEnabled,
-                      danmakuBuiltinEnabled);
-                  setState(() {});
-                },
-              ),
               // Batch 182: sent danmaku live only on this
               // device (no provider send API) — show the
               // count and offer a wipe.

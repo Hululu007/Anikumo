@@ -1,5 +1,4 @@
 import 'package:anikumo/utils/tap_debouncer.dart';
-import 'package:anikumo/services/novel/novel_sources.dart';
 import 'package:anikumo/bean/widget/companion_state_row.dart';
 import 'package:anikumo/services/novel/novel_api.dart';
 import 'package:anikumo/pages/novel/novel_widgets.dart';
@@ -173,8 +172,9 @@ class _InfoTabViewState extends State<InfoTabView> {
         // existed (and was readable) elsewhere still showed
         // as "no paired manga", and a dead entry on the
         // active source showed as a broken pairing.
-        found = await MangaApi.searchReadableCompanions(query)
-            .timeout(const Duration(seconds: 45), onTimeout: () => []);
+        found = await MangaApi.searchReadableCompanions(
+          query,
+        ).timeout(const Duration(seconds: 45), onTimeout: () => []);
         if (found.isNotEmpty) break;
       }
       if (!mounted) return;
@@ -185,7 +185,6 @@ class _InfoTabViewState extends State<InfoTabView> {
       if (mounted) setState(() => _pairedMangaLoaded = true);
     }
   }
-
 
   /// Batch 28: 配套小说 — the novel counterpart of this
   /// anime, searched across all Legado sources with strict
@@ -239,16 +238,15 @@ class _InfoTabViewState extends State<InfoTabView> {
     }
   }
 
-  /// Related anime subjects （配套动漫）: other seasons, prequels,
-  /// sequels, OVAs and side stories from the relations feed.
-  List<BangumiRelation> get _pairedAnime {
-    return widget.relationList
-        .where(
-          (relation) =>
-              relation.bangumiItem.type == 2 &&
-              relation.bangumiItem.id != widget.bangumiItem.id,
-        )
-        .toList();
+  /// Batch 293 (#14): 相关推荐 — related anime from the
+  /// relations feed (sequels, prequels, side stories,
+  /// OVAs), deduped and sorted by relation type. Empty
+  /// hides the rail entirely.
+  List<BangumiRelation> get _relatedRecommendations {
+    return selectRelatedRecommendations(
+      widget.relationList,
+      currentSubjectId: widget.bangumiItem.id,
+    );
   }
 
   Widget get infoBody {
@@ -312,6 +310,85 @@ class _InfoTabViewState extends State<InfoTabView> {
                   }
                 },
               ),
+              // Batch 293 (#14): 相关推荐 rail right after
+              // the synopsis — horizontal 2:3 posters with
+              // relation label, title and score (when the
+              // payload carries one); hidden when empty.
+              if (_relatedRecommendations.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                Text(S.t('相关推荐'), style: TextStyle(fontSize: 18)),
+                const SizedBox(height: 8),
+                FadeSlideIn(
+                  delay: const Duration(milliseconds: 60),
+                  child: SizedBox(
+                    height: 204,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: _relatedRecommendations.length,
+                      separatorBuilder: (context, index) =>
+                          const SizedBox(width: 10),
+                      itemBuilder: (context, index) {
+                        final relation = _relatedRecommendations[index];
+                        final related = relation.bangumiItem;
+                        return SizedBox(
+                          width: 96,
+                          child: InkWell(
+                            onTap: () {
+                              if (TapDebouncer.accept('info:${related.id}')) {
+                                context.pushNamed('/info/', arguments: related);
+                              }
+                            },
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                NetworkImgLayer(
+                                  src: related.images['large'] ?? '',
+                                  width: 96,
+                                  height: 128,
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  relation.relation,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.primary,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                Text(
+                                  related.nameCn,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                                if (related.ratingScore > 0)
+                                  Row(
+                                    children: [
+                                      Icon(
+                                        AnikumoIcons.star_rounded,
+                                        size: 13,
+                                        color: Theme.of(
+                                          context,
+                                        ).colorScheme.primary,
+                                      ),
+                                      const SizedBox(width: 2),
+                                      Text(
+                                        related.ratingScore.toStringAsFixed(1),
+                                        style: const TextStyle(fontSize: 11),
+                                      ),
+                                    ],
+                                  ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 16),
               Text(S.t('标签'), style: TextStyle(fontSize: 18)),
               const SizedBox(height: 8),
@@ -361,65 +438,6 @@ class _InfoTabViewState extends State<InfoTabView> {
                   },
                 ).toList(),
               ),
-              if (_pairedAnime.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                Text(S.t('配套动漫'), style: TextStyle(fontSize: 18)),
-                const SizedBox(height: 8),
-                FadeSlideIn(
-                  delay: const Duration(milliseconds: 60),
-                  child: SizedBox(
-                    height: 186,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: _pairedAnime.length,
-                      separatorBuilder: (context, index) =>
-                          const SizedBox(width: 10),
-                      itemBuilder: (context, index) {
-                        final relation = _pairedAnime[index];
-                        final related = relation.bangumiItem;
-                        return SizedBox(
-                          width: 96,
-                          child: InkWell(
-                            onTap: () {
-                              if (TapDebouncer.accept('info:${related.id}')) {
-                                context.pushNamed('/info/',
-                                    arguments: related);
-                              }
-                            },
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                NetworkImgLayer(
-                                  src: related.images['large'] ?? '',
-                                  width: 96,
-                                  height: 128,
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  relation.relation,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.primary,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                Text(
-                                  related.nameCn,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 12),
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                ),
-              ],
               const SizedBox(height: 16),
               Text(S.t('配套漫画'), style: TextStyle(fontSize: 18)),
               const SizedBox(height: 8),
@@ -494,6 +512,7 @@ class _InfoTabViewState extends State<InfoTabView> {
       ),
     );
   }
+
   Widget get relationsListBody {
     return Builder(
       builder: (BuildContext context) {
@@ -898,7 +917,9 @@ class _RelatedBangumiCardH extends StatelessWidget {
     final textScaler = MediaQuery.textScalerOf(
       context,
     ).clamp(maxScaleFactor: 1.1);
-    final relationLabel = relation.relation.isEmpty ? S.t('关联') : relation.relation;
+    final relationLabel = relation.relation.isEmpty
+        ? S.t('关联')
+        : relation.relation;
     final bangumiItem = relation.toBangumiItem();
     final title = bangumiItem.nameCn.isEmpty
         ? bangumiItem.name.trim()

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:anikumo/bean/widget/editorial_kit.dart';
 import 'package:anikumo/services/i18n/app_strings.dart';
 import 'package:anikumo/modules/my/watch_stats.dart';
+import 'package:anikumo/services/ui/immersive_home.dart';
 import 'package:anikumo/bean/widget/anikumo_icons.dart';
 
 enum MyDestination {
@@ -11,6 +12,7 @@ enum MyDestination {
   rules,
   history,
   downloads,
+  localVideo,
   notifications,
   sync,
   storage,
@@ -32,6 +34,7 @@ class MySpaceView extends StatelessWidget {
     required this.stats,
     required this.onOpen,
     required this.onSettings,
+    this.onReport,
     this.notificationUnread = 0,
   });
 
@@ -39,40 +42,55 @@ class MySpaceView extends StatelessWidget {
   final ValueChanged<MyDestination> onOpen;
   final VoidCallback onSettings;
 
+  /// Batch 292: opens the 观看报告 (yearly report) page
+  /// from the immersive report card. Null hides the card.
+  final VoidCallback? onReport;
+
   /// Batch 282 (#20): unread rows in the notification
   /// inbox, shown as a badge on the 通知中心 row.
   final int notificationUnread;
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(builder: (context, constraints) {
-      final inset = constraints.maxWidth < 600 ? 4.0 : 12.0;
-      final width = constraints.maxWidth - inset * 2;
-      final largeText = MediaQuery.textScalerOf(context).scale(16) > 24;
-      final wide = width >= 840 && !largeText;
-      return SingleChildScrollView(
-        key: const PageStorageKey('my-space'),
-        padding: EdgeInsets.fromLTRB(inset, 12, inset, 32),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1120),
-            child: wide
-                ? _WideSpaceLayout(
-                    stats: stats,
-                    onOpen: onOpen,
-                    onSettings: onSettings,
-                    notificationUnread: notificationUnread,
-                  )
-                : _CompactSpaceLayout(
-                    stats: stats,
-                    onOpen: onOpen,
-                    onSettings: onSettings,
-                    notificationUnread: notificationUnread,
-                  ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final inset = constraints.maxWidth < 600 ? 4.0 : 12.0;
+        final width = constraints.maxWidth - inset * 2;
+        final largeText = MediaQuery.textScalerOf(context).scale(16) > 24;
+        final wide = width >= 840 && !largeText;
+        return SingleChildScrollView(
+          key: const PageStorageKey('my-space'),
+          // Batch 292: bottom inset clears the floating
+          // capsule nav (Batch 290 geometry).
+          padding: EdgeInsets.fromLTRB(
+            inset,
+            12,
+            inset,
+            capsuleContentInset(MediaQuery.paddingOf(context).bottom),
           ),
-        ),
-      );
-    });
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1120),
+              child: wide
+                  ? _WideSpaceLayout(
+                      stats: stats,
+                      onOpen: onOpen,
+                      onSettings: onSettings,
+                      onReport: onReport,
+                      notificationUnread: notificationUnread,
+                    )
+                  : _CompactSpaceLayout(
+                      stats: stats,
+                      onOpen: onOpen,
+                      onSettings: onSettings,
+                      onReport: onReport,
+                      notificationUnread: notificationUnread,
+                    ),
+            ),
+          ),
+        );
+      },
+    );
   }
 }
 
@@ -111,8 +129,9 @@ class _ProfileHead extends StatelessWidget {
           ),
           Text(
             S.t('我的'),
-            style: theme.textTheme.headlineMedium
-                ?.copyWith(fontWeight: FontWeight.w800),
+            style: theme.textTheme.headlineMedium?.copyWith(
+              fontWeight: FontWeight.w800,
+            ),
           ),
           const SizedBox(height: 14),
           Row(
@@ -137,7 +156,9 @@ class _ProfileHead extends StatelessWidget {
         children: [
           Text(
             value,
-            style: theme.textTheme.headlineSmall?.copyWith(
+            // Batch 292: bigger stat numerals (scheme-1
+            // stats banner), accent via the scoped theme.
+            style: theme.textTheme.headlineMedium?.copyWith(
               fontWeight: FontWeight.w900,
               color: theme.colorScheme.primary,
             ),
@@ -159,8 +180,9 @@ class _ProfileHead extends StatelessWidget {
       width: 1,
       height: 40,
       margin: const EdgeInsets.symmetric(horizontal: 14),
-      color:
-          Theme.of(context).colorScheme.outlineVariant.withValues(alpha: 0.6),
+      color: Theme.of(
+        context,
+      ).colorScheme.outlineVariant.withValues(alpha: 0.6),
     );
   }
 }
@@ -209,8 +231,9 @@ class _FeatureRow extends StatelessWidget {
                     children: [
                       Text(
                         title,
-                        style: theme.textTheme.titleSmall
-                            ?.copyWith(fontWeight: FontWeight.w700),
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                       const SizedBox(height: 2),
                       Text(
@@ -224,8 +247,10 @@ class _FeatureRow extends StatelessWidget {
                 ),
                 if (badgeCount > 0) ...[
                   Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 2,
+                    ),
                     decoration: BoxDecoration(
                       color: scheme.error,
                       borderRadius: BorderRadius.circular(10),
@@ -254,17 +279,93 @@ class _FeatureRow extends StatelessWidget {
   }
 }
 
+/// Batch 292: the yearly-report entry card (scheme-1
+/// 我的 screen) — warm accent gradient over the dark
+/// page, opens the existing 观看报告 route.
+class _ReportCard extends StatelessWidget {
+  const _ReportCard({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(20),
+        clipBehavior: Clip.antiAlias,
+        child: Ink(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xFF3A2E22), Color(0xFF1B1B23)],
+            ),
+            borderRadius: BorderRadius.all(Radius.circular(20)),
+          ),
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+              child: Row(
+                children: [
+                  const Icon(
+                    AnikumoIcons.insights_outlined,
+                    size: 30,
+                    color: ImmersivePalette.accent,
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          S.t('观看报告'),
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            color: ImmersivePalette.ink,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          S.t('月度总结与热力图'),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: ImmersivePalette.muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Icon(
+                    AnikumoIcons.arrow_forward_ios_rounded,
+                    size: 14,
+                    color: ImmersivePalette.accent,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _CompactSpaceLayout extends StatelessWidget {
   const _CompactSpaceLayout({
     required this.stats,
     required this.onOpen,
     required this.onSettings,
+    this.onReport,
     this.notificationUnread = 0,
   });
 
   final WatchStats stats;
   final ValueChanged<MyDestination> onOpen;
   final VoidCallback onSettings;
+  final VoidCallback? onReport;
   final int notificationUnread;
 
   @override
@@ -274,11 +375,16 @@ class _CompactSpaceLayout extends StatelessWidget {
       children: [
         _ProfileHead(stats: stats, onSettings: onSettings),
         const SizedBox(height: 18),
+        if (onReport != null) ...[
+          _ReportCard(onTap: onReport!),
+          const SizedBox(height: 10),
+        ],
         _FeatureRow(
           icon: AnikumoIcons.history_rounded,
           title: S.t('历史记录'),
-          caption:
-              stats.watchedBangumiCount == 0 ? S.t('暂无观看记录') : S.t('查看观看记录'),
+          caption: stats.watchedBangumiCount == 0
+              ? S.t('暂无观看记录')
+              : S.t('查看观看记录'),
           onTap: () => onOpen(MyDestination.history),
         ),
         _FeatureRow(
@@ -288,6 +394,12 @@ class _CompactSpaceLayout extends StatelessWidget {
               ? S.t('管理离线内容')
               : S.f('{} 集下载任务', [stats.downloadTaskCount]),
           onTap: () => onOpen(MyDestination.downloads),
+        ),
+        _FeatureRow(
+          icon: AnikumoIcons.movie_rounded,
+          title: S.t('本地视频'),
+          caption: S.t('播放设备上的视频文件'),
+          onTap: () => onOpen(MyDestination.localVideo),
         ),
         _FeatureRow(
           icon: AnikumoIcons.inbox_rounded,
@@ -365,12 +477,14 @@ class _WideSpaceLayout extends StatelessWidget {
     required this.stats,
     required this.onOpen,
     required this.onSettings,
+    this.onReport,
     this.notificationUnread = 0,
   });
 
   final WatchStats stats;
   final ValueChanged<MyDestination> onOpen;
   final VoidCallback onSettings;
+  final VoidCallback? onReport;
   final int notificationUnread;
 
   @override
@@ -380,6 +494,10 @@ class _WideSpaceLayout extends StatelessWidget {
       children: [
         _ProfileHead(stats: stats, onSettings: onSettings),
         const SizedBox(height: 18),
+        if (onReport != null) ...[
+          _ReportCard(onTap: onReport!),
+          const SizedBox(height: 10),
+        ],
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -404,6 +522,12 @@ class _WideSpaceLayout extends StatelessWidget {
               ),
             ),
           ],
+        ),
+        _FeatureRow(
+          icon: AnikumoIcons.movie_rounded,
+          title: S.t('本地视频'),
+          caption: S.t('播放设备上的视频文件'),
+          onTap: () => onOpen(MyDestination.localVideo),
         ),
         _FeatureRow(
           icon: AnikumoIcons.inbox_rounded,

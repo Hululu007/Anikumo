@@ -11,20 +11,14 @@ Widget _selectionBadge(BuildContext context, bool selected) {
     height: 26,
     decoration: BoxDecoration(
       shape: BoxShape.circle,
-      color: selected
-          ? colors.primary
-          : colors.surface.withValues(alpha: 0.85),
+      color: selected ? colors.primary : colors.surface.withValues(alpha: 0.85),
       border: Border.all(
         color: selected ? colors.primary : colors.outline,
         width: 2,
       ),
     ),
     child: selected
-        ? Icon(
-            AnikumoIcons.check_rounded,
-            size: 15,
-            color: colors.onPrimary,
-          )
+        ? Icon(AnikumoIcons.check_rounded, size: 15, color: colors.onPrimary)
         : null,
   );
 }
@@ -32,14 +26,18 @@ Widget _selectionBadge(BuildContext context, bool selected) {
 /// Batch 286 (#22): the watch-progress line for a
 /// collect card, or null when nothing has been watched.
 /// The percent form only appears when a total episode
-/// count is known; locally it never is (BangumiItem
-/// carries none), so cards normally show 已看 N 集.
+/// count is known (B295 persists Bangumi's total on the
+/// item; legacy/unknown totals stay percent-free).
 String? _progressLabel(WatchProgress progress) {
   if (progress.watchedEpisodes <= 0) return null;
   final percent = progress.percent;
   final total = progress.totalEpisodes;
   if (percent != null && total != null) {
-    return S.f('已看 {} / {} 集 · {}%', [progress.watchedEpisodes, total, percent]);
+    return S.f('已看 {} / {} 集 · {}%', [
+      progress.watchedEpisodes,
+      total,
+      percent,
+    ]);
   }
   return S.f('已看 {} 集', [progress.watchedEpisodes]);
 }
@@ -79,33 +77,56 @@ class _CollectPosterCard extends StatelessWidget {
       (scaler.scale(12) * 1.4).ceilToDouble();
   static double _statusHeight(TextScaler scaler) =>
       (scaler.scale(11) * 1.4).ceilToDouble();
-  static bool _stackCompactActions(double width, TextScaler scaler,
-          {required bool showRating, required bool showStatus}) =>
+  static bool _stackCompactActions(
+    double width,
+    TextScaler scaler, {
+    required bool showRating,
+    required bool showStatus,
+  }) =>
       (showRating && scaler.scale(12) * 2.5 > width - 56) ||
       (showStatus && scaler.scale(11) * 2 > width - 56);
-  static double _compactActionsHeight(double width, TextScaler scaler,
-      {required bool showRating, required bool showStatus}) {
-    final detailsHeight = (showRating ? _detailsHeight(scaler) : 0.0) +
+  static double _compactActionsHeight(
+    double width,
+    TextScaler scaler, {
+    required bool showRating,
+    required bool showStatus,
+  }) {
+    final detailsHeight =
+        (showRating ? _detailsHeight(scaler) : 0.0) +
         (showStatus ? _statusHeight(scaler) : 0.0) +
         (showRating && showStatus ? 2.0 : 0.0);
-    return _stackCompactActions(width, scaler,
-            showRating: showRating, showStatus: showStatus)
+    return _stackCompactActions(
+          width,
+          scaler,
+          showRating: showRating,
+          showStatus: showStatus,
+        )
         ? detailsHeight + 48
         : detailsHeight.clamp(48.0, double.infinity);
   }
 
-  static double extent(double width, TextScaler scaler,
-      {required bool showRating, required bool showStatus}) {
+  static double extent(
+    double width,
+    TextScaler scaler, {
+    required bool showRating,
+    required bool showStatus,
+  }) {
     final footerHeight = _isCompact(width)
         ? 12 +
-            _titleHeight(scaler, compact: true) +
-            _compactActionsHeight(width, scaler,
-                showRating: showRating, showStatus: showStatus)
+              _titleHeight(scaler, compact: true) +
+              _compactActionsHeight(
+                width,
+                scaler,
+                showRating: showRating,
+                showStatus: showStatus,
+              )
         : 16 +
-            (_titleHeight(scaler) +
-                    (showRating || showStatus ? 4 + _detailsHeight(scaler) : 0))
-                .clamp(48.0, double.infinity);
-    return width / _coverRatio + footerHeight;
+              (_titleHeight(scaler) +
+                      (showRating || showStatus
+                          ? 4 + _detailsHeight(scaler)
+                          : 0))
+                  .clamp(48.0, double.infinity);
+    return width / _coverRatio + footerHeight + 30;
   }
 
   @override
@@ -118,171 +139,214 @@ class _CollectPosterCard extends StatelessWidget {
     final year = DateTime.tryParse(item.airDate)?.year;
     final type = CollectType.fromValue(entry.type);
     final hasRating = showRating && item.ratingScore > 0;
-    final showDetails = showStatus || showRating;
+    final showDetails = showStatus || showRating || progress.percent != null;
     final progressLabel = _progressLabel(progress);
 
     Widget detailLine(String value, {bool status = false}) => SizedBox(
-          height: status ? _statusHeight(scaler) : _detailsHeight(scaler),
-          child: Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.bodySmall?.copyWith(
-              fontSize: status ? 11 : 12,
-              height: 1.4,
-              color: colors.onSurfaceVariant,
+      height: status ? _statusHeight(scaler) : _detailsHeight(scaler),
+      child: Text(
+        value,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: theme.textTheme.bodySmall?.copyWith(
+          fontSize: status ? 11 : 12,
+          height: 1.4,
+          color: colors.onSurfaceVariant,
+        ),
+      ),
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = _isCompact(constraints.maxWidth);
+        final titleBlock = ExcludeSemantics(
+          child: SizedBox(
+            height: _titleHeight(scaler, compact: compact),
+            child: Text(
+              title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontSize: compact ? 13 : 14,
+                height: 1.35,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         );
-
-    return LayoutBuilder(builder: (context, constraints) {
-      final compact = _isCompact(constraints.maxWidth);
-      final titleBlock = ExcludeSemantics(
-        child: SizedBox(
-          height: _titleHeight(scaler, compact: compact),
-          child: Text(
-            title,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              fontSize: compact ? 13 : 14,
-              height: 1.35,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ),
-      );
-      final detailsBlock = ExcludeSemantics(
-        child: compact
-            ? Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (showRating)
-                    detailLine(
-                        hasRating ? item.ratingScore.toStringAsFixed(1) : ''),
-                  if (showStatus) ...[
-                    if (showRating) const SizedBox(height: 2),
-                    detailLine(
-                      [
-                        S.t(type.label),
-                        ?progressLabel,
-                      ].join(' · '),
-                      status: true,
-                    ),
+        final detailsBlock = ExcludeSemantics(
+          child: compact
+              ? Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (showRating)
+                      detailLine(
+                        hasRating ? item.ratingScore.toStringAsFixed(1) : '',
+                      ),
+                    if (showStatus) ...[
+                      if (showRating) const SizedBox(height: 2),
+                      detailLine(
+                        [S.t(type.label), ?progressLabel].join(' · '),
+                        status: true,
+                      ),
+                    ],
                   ],
-                ],
-              )
-            : detailLine([
-                if (hasRating) S.f('{} 分', [item.ratingScore.toStringAsFixed(1)]),
-                if (showStatus) S.t(type.label),
-                ?progressLabel,
-              ].join(' · ')),
-      );
-      final menu = _CollectEntryMenu(entry: entry, onChanged: onChangeType);
-      final footer = compact
-          ? Padding(
-              padding: const EdgeInsets.only(top: 8, bottom: 4),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    child: titleBlock,
-                  ),
-                  SizedBox(
-                    height: _compactActionsHeight(constraints.maxWidth, scaler,
-                        showRating: showRating, showStatus: showStatus),
-                    child: _stackCompactActions(constraints.maxWidth, scaler,
-                            showRating: showRating, showStatus: showStatus)
-                        ? Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(horizontal: 8),
-                                child: detailsBlock,
-                              ),
-                              Align(
-                                alignment: AlignmentDirectional.centerEnd,
-                                child: menu,
-                              ),
-                            ],
-                          )
-                        : Padding(
-                            padding: const EdgeInsetsDirectional.only(start: 8),
-                            child: Row(
-                              children: [Expanded(child: detailsBlock), menu],
-                            ),
-                          ),
-                  ),
-                ],
-              ),
-            )
-          : Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 0, 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        titleBlock,
-                        if (showDetails) ...[
-                          const SizedBox(height: 4),
-                          detailsBlock,
-                        ],
-                      ],
-                    ),
-                  ),
-                  menu,
-                ],
-              ),
-            );
-
-      return Material(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(compact ? 16 : 20),
-        clipBehavior: Clip.antiAlias,
-        child: Semantics(
-          button: true,
-          label: [
-            title,
-            S.t(type.label),
-            if (year != null) S.f('{} 年', [year]),
-            if (hasRating) S.f('{} 分', [item.ratingScore.toStringAsFixed(1)]),
-            ?progressLabel,
-          ].join('，'),
-          child: InkWell(
-            onTap: onOpen,
-            onLongPress: onLongPress,
-            child: Stack(
-              children: [
-                Column(
+                )
+              : detailLine(
+                  [
+                    if (hasRating)
+                      S.f('{} 分', [item.ratingScore.toStringAsFixed(1)]),
+                    if (showStatus) S.t(type.label),
+                    ?progressLabel,
+                  ].join(' · '),
+                ),
+        );
+        final menu = _CollectEntryMenu(entry: entry, onChanged: onChangeType);
+        final footer = compact
+            ? Padding(
+                padding: const EdgeInsets.only(top: 8, bottom: 4),
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    ExcludeSemantics(
-                      child: AspectRatio(
-                        aspectRatio: _coverRatio,
-                        child: _CollectCover(item: item),
-                      ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: titleBlock,
                     ),
-                    Expanded(child: footer),
+                    SizedBox(
+                      height: _compactActionsHeight(
+                        constraints.maxWidth,
+                        scaler,
+                        showRating: showRating,
+                        showStatus: showStatus,
+                      ),
+                      child:
+                          _stackCompactActions(
+                            constraints.maxWidth,
+                            scaler,
+                            showRating: showRating,
+                            showStatus: showStatus,
+                          )
+                          ? Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                  ),
+                                  child: detailsBlock,
+                                ),
+                                Align(
+                                  alignment: AlignmentDirectional.centerEnd,
+                                  child: menu,
+                                ),
+                              ],
+                            )
+                          : Padding(
+                              padding: const EdgeInsetsDirectional.only(
+                                start: 8,
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(child: detailsBlock),
+                                  menu,
+                                ],
+                              ),
+                            ),
+                    ),
                   ],
                 ),
-                if (selected != null)
-                  Positioned(
-                    top: 8,
-                    left: 8,
-                    child: _selectionBadge(context, selected!),
+              )
+            : Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 0, 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          titleBlock,
+                          if (showDetails) ...[
+                            const SizedBox(height: 4),
+                            detailsBlock,
+                          ],
+                        ],
+                      ),
+                    ),
+                    menu,
+                  ],
+                ),
+              );
+
+        final percent = progress.percent;
+        final progressFooter = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: footer),
+            if (percent != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: LinearProgressIndicator(
+                        value: percent / 100,
+                        minHeight: 3,
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text('$percent%', style: theme.textTheme.labelSmall),
+                  ],
+                ),
+              ),
+          ],
+        );
+
+        return Material(
+          color: colors.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(compact ? 16 : 20),
+          clipBehavior: Clip.antiAlias,
+          child: Semantics(
+            button: true,
+            label: [
+              title,
+              S.t(type.label),
+              if (year != null) S.f('{} 年', [year]),
+              if (hasRating) S.f('{} 分', [item.ratingScore.toStringAsFixed(1)]),
+              ?progressLabel,
+            ].join('，'),
+            child: InkWell(
+              onTap: onOpen,
+              onLongPress: onLongPress,
+              child: Stack(
+                children: [
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ExcludeSemantics(
+                        child: AspectRatio(
+                          aspectRatio: _coverRatio,
+                          child: _CollectCover(item: item),
+                        ),
+                      ),
+                      Expanded(child: progressFooter),
+                    ],
                   ),
-              ],
+                  if (selected != null)
+                    Positioned(
+                      top: 8,
+                      left: 8,
+                      child: _selectionBadge(context, selected!),
+                    ),
+                ],
+              ),
             ),
           ),
-        ),
-      );
-    });
+        );
+      },
+    );
   }
 }
 
@@ -381,21 +445,21 @@ class _CollectListTile extends StatelessWidget {
                                     title,
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
-                                    style:
-                                        theme.textTheme.titleMedium?.copyWith(
-                                      fontWeight: FontWeight.w700,
-                                      height: 1.35,
-                                    ),
+                                    style: theme.textTheme.titleMedium
+                                        ?.copyWith(
+                                          fontWeight: FontWeight.w700,
+                                          height: 1.35,
+                                        ),
                                   ),
                                   if (metadata.isNotEmpty)
                                     Padding(
                                       padding: const EdgeInsets.only(top: 8),
                                       child: Text(
                                         metadata.join('  ·  '),
-                                        style:
-                                            theme.textTheme.bodySmall?.copyWith(
-                                          color: colors.onSurfaceVariant,
-                                        ),
+                                        style: theme.textTheme.bodySmall
+                                            ?.copyWith(
+                                              color: colors.onSurfaceVariant,
+                                            ),
                                       ),
                                     ),
                                   // Batch 286 (#22): progress
@@ -412,14 +476,14 @@ class _CollectListTile extends StatelessWidget {
                                             progressLabel,
                                             style: theme.textTheme.bodySmall
                                                 ?.copyWith(
-                                              color: colors.onSurfaceVariant,
-                                            ),
+                                                  color:
+                                                      colors.onSurfaceVariant,
+                                                ),
                                           ),
                                           if (progress.percent != null) ...[
                                             const SizedBox(height: 4),
                                             LinearProgressIndicator(
-                                              value:
-                                                  progress.percent! / 100,
+                                              value: progress.percent! / 100,
                                               minHeight: 3,
                                               borderRadius:
                                                   BorderRadius.circular(2),
@@ -452,28 +516,25 @@ class _CollectListTile extends StatelessWidget {
 }
 
 class _CollectCover extends StatelessWidget {
-  const _CollectCover({
-    required this.item,
-    this.borderRadius,
-  });
+  const _CollectCover({required this.item, this.borderRadius});
   final BangumiItem item;
   final BorderRadius? borderRadius;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
-        builder: (context, constraints) => Hero(
-          tag: item.id,
-          transitionOnUserGestures: true,
-          flightShuttleBuilder: NetworkImgLayer.heroFlightShuttleBuilder,
-          child: NetworkImgLayer(
-            src: item.images['large'] ?? item.images['common'] ?? '',
-            fallbackSrc: item.images['medium'],
-            width: constraints.maxWidth,
-            height: constraints.maxHeight,
-            borderRadius: borderRadius,
-          ),
-        ),
-      );
+    builder: (context, constraints) => Hero(
+      tag: item.id,
+      transitionOnUserGestures: true,
+      flightShuttleBuilder: NetworkImgLayer.heroFlightShuttleBuilder,
+      child: NetworkImgLayer(
+        src: item.images['large'] ?? item.images['common'] ?? '',
+        fallbackSrc: item.images['medium'],
+        width: constraints.maxWidth,
+        height: constraints.maxHeight,
+        borderRadius: borderRadius,
+      ),
+    ),
+  );
 }
 
 class _CollectEntryMenu extends StatelessWidget {
@@ -494,13 +555,16 @@ class _CollectEntryMenu extends StatelessWidget {
     return AnikumoMenuButton(
       enabled: onChanged != null,
       style: MenuStyle(
-        shape: WidgetStatePropertyAll(RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(showStatusLabel ? 16 : 20),
-        )),
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(showStatusLabel ? 16 : 20),
+          ),
+        ),
       ),
       menuChildren: [
-        for (final status
-            in CollectType.values.where((type) => type.isCollected))
+        for (final status in CollectType.values.where(
+          (type) => type.isCollected,
+        ))
           AnikumoMenuItem(
             selected: status == type,
             onPressed: onChanged == null || status == type
@@ -510,8 +574,9 @@ class _CollectEntryMenu extends StatelessWidget {
           ),
         const Divider(indent: 16, endIndent: 16),
         AnikumoMenuItem(
-          onPressed:
-              onChanged == null ? null : () => onChanged!(CollectType.none),
+          onPressed: onChanged == null
+              ? null
+              : () => onChanged!(CollectType.none),
           label: S.t('取消收藏'),
           destructive: true,
         ),

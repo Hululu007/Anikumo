@@ -9,6 +9,8 @@ import 'package:anikumo/services/liuguang/tvmaze_calendar.dart';
 import 'package:anikumo/services/liuguang/video_engine.dart';
 import 'package:anikumo/services/logging/logger.dart';
 import 'package:anikumo/services/platform/calendar_widget_data.dart';
+import 'package:anikumo/services/platform/continue_widget_data.dart';
+import 'package:path_provider/path_provider.dart';
 
 /// Batch 276 (#61): publishes the freshest continue-
 /// watching entry to the Android home-screen widget
@@ -93,26 +95,96 @@ abstract final class HomeWidgetPublisher {
         canNext: false,
       );
 
+  static String? _lastContinueSignature;
+
+  /// Batch 298 (#9): the continue widget now carries the
+  /// cover image, a progress bar (only when the zone
+  /// stores a real total) and a tap deep link that opens
+  /// the work itself. Published on startup and on every
+  /// app resume; deduplicated by signature so resumes
+  /// that changed nothing cost no widget rewrite and no
+  /// cover re-download.
   static Future<void> publishContinue() async {
     if (!Platform.isAndroid) return;
     try {
       final entries = await CrossZoneLibrary.continueEntries();
       final top = entries.isEmpty ? null : entries.first;
-      await HomeWidget.saveWidgetData<String>(
-        'hw_title',
-        top?.title ?? 'Anikumo',
+      final title = top?.title ?? 'Anikumo';
+      final subtitle = top == null
+          ? S.t('打开 App 继续你的观看')
+          : '${S.t(_zoneLabel(top.zone))} · ${top.subtitle}';
+      final coverUrl = top?.coverUrl ?? '';
+      final progressPercent =
+          continueWidgetProgressPercent(top?.progress);
+      final signature = continueWidgetSignature(
+        title: title,
+        subtitle: subtitle,
+        coverUrl: coverUrl,
+        progressPercent: progressPercent,
       );
+      if (signature == _lastContinueSignature) return;
+      _lastContinueSignature = signature;
+      await HomeWidget.saveWidgetData<String>('hw_title', title);
+      await HomeWidget.saveWidgetData<String>('hw_subtitle', subtitle);
+      await HomeWidget.saveWidgetData<int>('hw_progress', progressPercent);
       await HomeWidget.saveWidgetData<String>(
-        'hw_subtitle',
-        top == null
-            ? S.t('打开 App 继续你的观看')
-            : '${S.t(_zoneLabel(top.zone))} · ${top.subtitle}',
+        'hw_deep_link',
+        kContinueWidgetDeepLink,
       );
+      final coverPath = await _continueCoverPath(coverUrl);
+      await HomeWidget.saveWidgetData<String>('hw_cover_path', coverPath);
       await HomeWidget.updateWidget(
         qualifiedAndroidName: 'com.anikumo.app.ContinueWidgetProvider',
       );
     } catch (e) {
       AnikumoLogger().w('HomeWidget: publish failed', error: e);
+    }
+  }
+
+  /// Downloads the cover into the app documents dir for
+  /// the widget provider to decode. Reuses the cached
+  /// file while the source URL is unchanged; any failure
+  /// yields '' and the widget keeps its text-only face.
+  static Future<String> _continueCoverPath(String coverUrl) async {
+    if (coverUrl.isEmpty) return '';
+    try {
+      final docs = await getApplicationDocumentsDirectory();
+      final file = File('${docs.path}/continue_widget_cover.img');
+      final cachedUrl =
+          await HomeWidget.getWidgetData<String>('hw_cover_url') ?? '';
+      if (continueWidgetCoverReusable(
+        coverUrl: coverUrl,
+        cachedCoverUrl: cachedUrl,
+        cachedFileExists: await file.exists(),
+      )) {
+        return file.path;
+      }
+      final client = HttpClient()
+        ..connectionTimeout = const Duration(seconds: 8);
+      try {
+        final request = await client.getUrl(Uri.parse(coverUrl));
+        request.headers.set(
+          HttpHeaders.userAgentHeader,
+          'Anikumo widget cover fetcher',
+        );
+        final response =
+            await request.close().timeout(const Duration(seconds: 12));
+        if (response.statusCode != 200) return '';
+        final bytes = <int>[];
+        await for (final chunk in response) {
+          bytes.addAll(chunk);
+          if (bytes.length > 2 * 1024 * 1024) return '';
+        }
+        if (bytes.isEmpty) return '';
+        await file.writeAsBytes(bytes, flush: true);
+      } finally {
+        client.close(force: true);
+      }
+      await HomeWidget.saveWidgetData<String>('hw_cover_url', coverUrl);
+      return file.path;
+    } catch (e) {
+      AnikumoLogger().w('HomeWidget: cover fetch failed', error: e);
+      return '';
     }
   }
 

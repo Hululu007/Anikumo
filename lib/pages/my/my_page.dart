@@ -6,6 +6,7 @@ import 'package:anikumo/pages/menu/route_visibility.dart';
 import 'package:anikumo/pages/my/my_controller.dart';
 import 'package:anikumo/pages/my/my_space_view.dart';
 import 'package:anikumo/services/notifications/notification_inbox.dart';
+import 'package:anikumo/services/ui/immersive_home.dart';
 
 class MyPage extends StatefulWidget {
   const MyPage({super.key, required this.controller});
@@ -58,6 +59,7 @@ class _MyPageState extends State<MyPage> {
         MyDestination.rules => '/settings/plugin/',
         MyDestination.history => '/settings/history/',
         MyDestination.downloads => '/settings/download/',
+        MyDestination.localVideo => '/local-video/',
         MyDestination.notifications => '/settings/notifications',
         MyDestination.sync => '/settings/sync',
         MyDestination.storage => '/settings/storage',
@@ -68,15 +70,22 @@ class _MyPageState extends State<MyPage> {
   Widget build(BuildContext context) {
     // Batch 44: no app bar — the profile head inside the
     // view carries the title and the 全部设置 action.
-    return Scaffold(
-      body: SafeArea(
-        bottom: false,
-        child: Observer(
-          builder: (context) => MySpaceView(
-            stats: widget.controller.watchStats,
-            onOpen: _open,
-            onSettings: () => context.pushNamed('/settings/'),
-            notificationUnread: NotificationInbox.unreadCount(),
+    // Batch 292: scheme-1 immersive reskin scoped to
+    // this page (same derivation as the home).
+    return Theme(
+      data: immersiveHomeTheme(Theme.of(context)),
+      child: Scaffold(
+        backgroundColor: ImmersivePalette.background,
+        body: SafeArea(
+          bottom: false,
+          child: Observer(
+            builder: (context) => MySpaceView(
+              stats: widget.controller.watchStats,
+              onOpen: _open,
+              onSettings: () => context.pushNamed('/settings/'),
+              onReport: () => context.pushNamed('/tab/discover/report/'),
+              notificationUnread: NotificationInbox.unreadCount(),
+            ),
           ),
         ),
       ),

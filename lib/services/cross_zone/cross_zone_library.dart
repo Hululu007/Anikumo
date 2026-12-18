@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:liuguang_models/liuguang_models.dart';
 import 'package:anikumo/models/novel_item.dart';
+import 'package:anikumo/modules/bangumi/bangumi_item.dart';
 import 'package:anikumo/modules/manga/manga_item.dart';
 import 'package:anikumo/pages/liuguang/film_widgets.dart';
 import 'package:anikumo/services/liuguang/video_engine.dart';
@@ -25,6 +26,22 @@ class ContinueEntry {
   final int updatedAtMs;
   final void Function(BuildContext context) open;
 
+  /// Batch 290: watched/read fraction in [0, 1] when
+  /// the owning zone stores a total (manga page /
+  /// totalPages, film position / duration). Anime
+  /// history stores an episode position with no total
+  /// and novel progress a chapter index with no chapter
+  /// count, so those stay null and the home rail draws
+  /// no progress bar rather than a fabricated one.
+  final double? progress;
+
+  /// Batch 290: anime entries carry their item and
+  /// episode so the immersive hero can offer
+  /// 「继续播放 第N集」 and the collect toggle without
+  /// re-reading history. Null for other zones.
+  final BangumiItem? bangumiItem;
+  final int? episode;
+
   const ContinueEntry({
     required this.zone,
     required this.title,
@@ -32,6 +49,9 @@ class ContinueEntry {
     required this.coverUrl,
     required this.updatedAtMs,
     required this.open,
+    this.progress,
+    this.bangumiItem,
+    this.episode,
   });
 }
 
@@ -79,8 +99,9 @@ abstract final class CrossZoneLibrary {
                 : '第 ${history.lastWatchEpisode} 集',
             coverUrl: item.images['common'] ?? '',
             updatedAtMs: history.lastWatchTime.millisecondsSinceEpoch,
-            open: (context) =>
-                context.pushNamed('/info/', arguments: item),
+            bangumiItem: item,
+            episode: history.lastWatchEpisode,
+            open: (context) => context.pushNamed('/info/', arguments: item),
           ),
         );
       }
@@ -109,6 +130,9 @@ abstract final class CrossZoneLibrary {
             subtitle: entry.chapterLabel,
             coverUrl: entry.coverUrl,
             updatedAtMs: entry.updatedAtMs,
+            progress: entry.totalPages > 0
+                ? (entry.page + 1) / entry.totalPages
+                : null,
             open: (context) =>
                 context.pushNamed('/manga/detail', arguments: item),
           ),
@@ -154,12 +178,12 @@ abstract final class CrossZoneLibrary {
             subtitle: row.episodeId ?? '',
             coverUrl: snapshot?['coverUrl']?.toString() ?? '',
             updatedAtMs: row.lastPlayedAt.millisecondsSinceEpoch,
+            progress: row.duration.inMilliseconds > 0
+                ? row.position.inMilliseconds / row.duration.inMilliseconds
+                : null,
             open: (context) {
               if (snapshot != null) {
-                openFilmDetail(
-                  context,
-                  TVSeries.mediaFromJson(snapshot),
-                );
+                openFilmDetail(context, TVSeries.mediaFromJson(snapshot));
               } else {
                 context.pushNamed('/film/history');
               }

@@ -53,7 +53,7 @@ class InitPage extends StatefulWidget {
   State<InitPage> createState() => _InitPageState();
 }
 
-class _InitPageState extends State<InitPage> {
+class _InitPageState extends State<InitPage> with WidgetsBindingObserver {
   PluginsController get pluginsController => widget.pluginsController;
   CollectController get collectController => widget.collectController;
   ShaderAssetService get shaderAssetService => widget.shaderAssetService;
@@ -63,6 +63,7 @@ class _InitPageState extends State<InitPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     unawaited(_initializeApp());
   }
 
@@ -404,6 +405,22 @@ class _InitPageState extends State<InitPage> {
         error: error,
         stackTrace: stackTrace,
       );
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Batch 298 (#9): keep the continue-watching widget
+    // fresh — republish on resume; the publisher itself
+    // dedupes unchanged state.
+    if (state == AppLifecycleState.resumed) {
+      unawaited(HomeWidgetPublisher.publishContinue());
     }
   }
 

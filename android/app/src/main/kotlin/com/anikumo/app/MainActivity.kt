@@ -5,7 +5,9 @@ import android.app.UiModeManager
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.pm.PackageManager
+import android.provider.Settings
 import android.content.res.Configuration
 import android.app.RemoteAction
 import android.graphics.Color
@@ -163,6 +165,95 @@ class MainActivity: AudioServiceFragmentActivity() {
                 result.success(modeType == Configuration.UI_MODE_TYPE_TELEVISION)
             } else {
                 result.notImplemented()
+            }
+        }
+
+        // Batch 298 (#8): floating subtitle window control.
+        val subtitleOverlayChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "com.anikumo.app/subtitle_overlay"
+        )
+        SubtitleOverlayService.onClosedByUser = {
+            runOnUiThread {
+                subtitleOverlayChannel.invokeMethod("onClosedByUser", null)
+            }
+        }
+        subtitleOverlayChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "canDrawOverlays" ->
+                    result.success(SubtitleOverlayService.canDrawOverlays(this))
+                "requestPermission" -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+                        !Settings.canDrawOverlays(this)
+                    ) {
+                        val intent = Intent(
+                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:$packageName")
+                        )
+                        startActivity(intent)
+                    }
+                    result.success(null)
+                }
+                "show" -> result.success(
+                    SubtitleOverlayService.show(
+                        this, call.argument<String>("text") ?: ""
+                    )
+                )
+                "update" -> {
+                    SubtitleOverlayService.update(
+                        this, call.argument<String>("text") ?: ""
+                    )
+                    result.success(null)
+                }
+                "hide" -> {
+                    SubtitleOverlayService.hide(this)
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
+
+        // Batch 298 (#19): launcher icon variants. The
+        // aliases carry the LAUNCHER category; MainActivity
+        // itself is never disabled, so deep links and
+        // share intents keep landing on it.
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger, "com.anikumo.app/app_icon"
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "getCurrentIcon" -> result.success(currentIconVariant())
+                "setIcon" -> {
+                    val variant = call.argument<String>("variant") ?: "default"
+                    result.success(setIconVariant(variant))
+                }
+                else -> result.notImplemented()
+            }
+        }
+
+        // Batch 298 (#11): update install helpers — device
+        // ABIs for split selection and the unknown-apps
+        // grant for the installer.
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger, "com.anikumo.app/update"
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "getSupportedAbis" ->
+                    result.success(Build.SUPPORTED_ABIS.toList())
+                "canRequestPackageInstalls" -> result.success(
+                    Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+                        packageManager.canRequestPackageInstalls()
+                )
+                "openInstallPermissionSettings" -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        val intent = Intent(
+                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.parse("package:$packageName")
+                        )
+                        startActivity(intent)
+                    }
+                    result.success(null)
+                }
+                else -> result.notImplemented()
             }
         }
 
@@ -467,6 +558,55 @@ class MainActivity: AudioServiceFragmentActivity() {
         }
         unregisterReceiver(pipActionReceiver)
         pipActionReceiverRegistered = false
+    }
+
+    // Batch 298 (#19): alias component per icon variant.
+    private fun iconAliasComponent(variant: String): ComponentName =
+        ComponentName(
+            packageName,
+            when (variant) {
+                "sand" -> "com.anikumo.app.MainActivitySand"
+                "teal" -> "com.anikumo.app.MainActivityTeal"
+                "crimson" -> "com.anikumo.app.MainActivityCrimson"
+                else -> "com.anikumo.app.MainActivityDefault"
+            }
+        )
+
+    private fun currentIconVariant(): String {
+        for (variant in listOf("sand", "teal", "crimson", "default")) {
+            val state = packageManager.getComponentEnabledSetting(
+                iconAliasComponent(variant)
+            )
+            val enabled = state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED ||
+                (state == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT &&
+                    variant == "default")
+            if (enabled) return variant
+        }
+        return "default"
+    }
+
+    private fun setIconVariant(variant: String): Boolean {
+        val target = if (variant in listOf("sand", "teal", "crimson")) {
+            variant
+        } else {
+            "default"
+        }
+        return try {
+            for (candidate in listOf("default", "sand", "teal", "crimson")) {
+                packageManager.setComponentEnabledSetting(
+                    iconAliasComponent(candidate),
+                    if (candidate == target) {
+                        PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                    } else {
+                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+                    },
+                    PackageManager.DONT_KILL_APP
+                )
+            }
+            true
+        } catch (e: Exception) {
+            false
+        }
     }
 
     private fun getAvailableStorage(path: String): Long {

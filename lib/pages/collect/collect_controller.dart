@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:anikumo/request/apis/bangumi_api.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:anikumo/bean/dialog/dialog_helper.dart';
 import 'package:anikumo/modules/bangumi/bangumi_item.dart';
@@ -37,6 +38,25 @@ abstract class _CollectController with Store {
     collectibles.addAll(_collectCrudRepository.getAllCollectibles());
   }
 
+  /// User-requested backfill. Re-read before writing to avoid restoring deleted
+  /// entries or overwriting a status changed while the network was pending.
+  Future<void> refreshEpisodeTotals() async {
+    final ids = _collectCrudRepository
+        .getAllCollectibles()
+        .where((e) => e.bangumiItem.totalEpisodes <= 0)
+        .map((e) => e.bangumiItem.id)
+        .toList();
+    for (final id in ids) {
+      final detail = await BangumiApi.getBangumiInfoByID(id);
+      if (detail == null || detail.totalEpisodes <= 0) continue;
+      final current = _collectCrudRepository.getCollectible(id);
+      if (current == null) continue;
+      current.bangumiItem.totalEpisodes = detail.totalEpisodes;
+      await _collectCrudRepository.updateCollectible(current.bangumiItem);
+    }
+    loadCollectibles();
+  }
+
   int getCollectType(BangumiItem bangumiItem) {
     return _collectCrudRepository.getCollectType(bangumiItem.id);
   }
@@ -59,6 +79,10 @@ abstract class _CollectController with Store {
     final int currentCollectType = getCollectType(bangumiItem);
     final int collectChangeAction = currentCollectType == 0 ? 1 : 2;
 
+    if (bangumiItem.totalEpisodes <= 0) {
+      final detail = await BangumiApi.getBangumiInfoByID(bangumiItem.id);
+      if (detail != null) bangumiItem.totalEpisodes = detail.totalEpisodes;
+    }
     await _collectCrudRepository.addCollectible(bangumiItem, type);
     await GStorage.appendCollectChange(
       bangumiId: bangumiItem.id,
@@ -73,10 +97,7 @@ abstract class _CollectController with Store {
     final action = await _resolveBangumiDeleteSyncAction(bangumiItem);
     switch (action) {
       case _BangumiDeleteSyncAction.markAbandoned:
-        await addCollect(
-          bangumiItem,
-          type: CollectType.abandoned.value,
-        );
+        await addCollect(bangumiItem, type: CollectType.abandoned.value);
         return;
 
       case _BangumiDeleteSyncAction.openWeb:
@@ -105,7 +126,8 @@ abstract class _CollectController with Store {
   }
 
   Future<_BangumiDeleteSyncAction?> _resolveBangumiDeleteSyncAction(
-      BangumiItem bangumiItem) async {
+    BangumiItem bangumiItem,
+  ) async {
     final bool syncEnable = GStorage.getSetting(SettingsKeys.bangumiSyncEnable);
     if (!syncEnable) {
       return _BangumiDeleteSyncAction.deleteLocalOnly;
@@ -116,7 +138,9 @@ abstract class _CollectController with Store {
       builder: (context) => AlertDialog(
         title: Text(S.t('Bangumi 不支持删除收藏')),
         content: Text(
-          S.t('因为安全考虑，Bangumi 未提供删除接口，您可以选择把本地和远端标记为“抛弃”，或者选择仅删除本地收藏并打开网页后手动删除 Bangumi 数据。'),
+          S.t(
+            '因为安全考虑，Bangumi 未提供删除接口，您可以选择把本地和远端标记为“抛弃”，或者选择仅删除本地收藏并打开网页后手动删除 Bangumi 数据。',
+          ),
         ),
         actions: [
           TextButton(
@@ -152,10 +176,13 @@ abstract class _CollectController with Store {
   }
 
   Future<bool> _syncBangumiCollectIfEnabled(
-      int bangumiId, int localType) async {
+    int bangumiId,
+    int localType,
+  ) async {
     final bool syncEnable = GStorage.getSetting(SettingsKeys.bangumiSyncEnable);
-    final bool showImmediateSyncToast =
-        GStorage.getSetting(SettingsKeys.bangumiImmediateSyncToastEnable);
+    final bool showImmediateSyncToast = GStorage.getSetting(
+      SettingsKeys.bangumiImmediateSyncToastEnable,
+    );
 
     if (!syncEnable) {
       return true;
@@ -166,8 +193,10 @@ abstract class _CollectController with Store {
       if (showImmediateSyncToast) {
         AnikumoDialog.showToast(message: S.t('正在同步到 Bangumi...'));
       }
-      final bool synced =
-          await bangumi.syncCollectibleWhenIdle(bangumiId, localType);
+      final bool synced = await bangumi.syncCollectibleWhenIdle(
+        bangumiId,
+        localType,
+      );
       if (synced && showImmediateSyncToast) {
         AnikumoDialog.showToast(message: S.t('已同步到 Bangumi'));
         return true;
@@ -181,8 +210,10 @@ abstract class _CollectController with Store {
       return true;
     } catch (e, stackTrace) {
       AnikumoDialog.showToast(
-          message: S.f('同步到 Bangumi 失败，已取消本次状态修改：{}',
-              [BangumiSyncService.describeError(e)]));
+        message: S.f('同步到 Bangumi 失败，已取消本次状态修改：{}', [
+          BangumiSyncService.describeError(e),
+        ]),
+      );
       AnikumoLogger().e(
         'Bangumi: immediate collect sync failed. bangumiId=$bangumiId, type=$localType',
         error: e,
@@ -264,8 +295,11 @@ abstract class _CollectController with Store {
     return removed;
   }
 
-  void _reportSyncError(String message, ValueChanged<String> onError,
-      {Object? error}) {
+  void _reportSyncError(
+    String message,
+    ValueChanged<String> onError, {
+    Object? error,
+  }) {
     if (error != null) {
       AnikumoLogger().e(message, error: error);
     }
@@ -273,8 +307,9 @@ abstract class _CollectController with Store {
   }
 
   Future<bool> _connectWebDav(ValueChanged<String> onError) async {
-    final bool webDavCollectEnable =
-        GStorage.getSetting(SettingsKeys.webDavEnableCollect);
+    final bool webDavCollectEnable = GStorage.getSetting(
+      SettingsKeys.webDavEnableCollect,
+    );
     if (!webDavCollectEnable) {
       _reportSyncError(S.t('请开启 WebDAV 收藏同步'), onError);
       return false;
@@ -292,9 +327,7 @@ abstract class _CollectController with Store {
     return true;
   }
 
-  Future<bool> syncCollectibles({
-    required ValueChanged<String> onError,
-  }) async {
+  Future<bool> syncCollectibles({required ValueChanged<String> onError}) async {
     if (!await _connectWebDav(onError)) return false;
     try {
       await WebDav().syncCollectibles();
@@ -339,7 +372,8 @@ abstract class _CollectController with Store {
       await _collectCrudRepository.clearFavorites();
       loadCollectibles();
       AnikumoLogger().d(
-          'GStorage: detected $count uncategorized favorites, migrated to collectibles');
+        'GStorage: detected $count uncategorized favorites, migrated to collectibles',
+      );
     }
   }
 

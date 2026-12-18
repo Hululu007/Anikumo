@@ -24,8 +24,7 @@ class DanmakuClient {
   /// Batch 193: whether the user stored their own pair.
   /// The settings entry for it is gone, but a pair stored
   /// by an earlier version stays valid and keeps priority
-  /// over the built-in pair, so this distinction now drives
-  /// both signing and the built-in service gate.
+  /// over the built-in pair when signing.
   static bool get hasUserCredentials =>
       GStorage.getSetting(SettingsKeys.danmakuAppId).isNotEmpty &&
       GStorage.getSetting(SettingsKeys.danmakuAppKey).isNotEmpty;
@@ -68,30 +67,6 @@ class DanmakuClient {
         url,
         queryParameters: queryParameters,
         options: Options(headers: requestHeaders),
-        cancelToken: cancelToken,
-      );
-      return response.data;
-    } on DioException catch (e) {
-      throw await NetworkErrorMapper.mapException(e);
-    }
-  }
-
-  /// Batch 163: unsigned GET for endpoints that do not
-  /// use the credential signature (the built-in service
-  /// authenticates by its URL, not by headers).
-  Future<dynamic> getPlain(
-    String url, {
-    Map<String, dynamic>? queryParameters,
-    CancelToken? cancelToken,
-  }) async {
-    try {
-      final response = await DioFactory.apiDio.get(
-        url,
-        queryParameters: queryParameters,
-        options: Options(headers: {
-          'user-agent': getRandomUA(),
-          'referer': '',
-        }),
         cancelToken: cancelToken,
       );
       return response.data;

@@ -509,6 +509,7 @@ class _CollectLibraryViewState extends State<CollectLibraryView>
         key: ValueKey('collect-${entries[index].bangumiItem.id}'),
         entry: entries[index],
         progress: watchProgressFor(
+          totalEpisodes: entries[index].bangumiItem.totalEpisodes,
           watchedEpisodes:
               widget.watchedById[entries[index].bangumiItem.id] ?? 0,
         ),
@@ -573,10 +574,8 @@ class _CollectLibraryViewState extends State<CollectLibraryView>
     final columns = contentWidth >= 600
         ? ((contentWidth + spacing) / (minWidth + spacing)).floor().clamp(3, 8)
         : portrait
-            ? 3
-            : ((contentWidth + spacing) / (minWidth + spacing))
-                .floor()
-                .clamp(1, 6);
+        ? 3
+        : ((contentWidth + spacing) / (minWidth + spacing)).floor().clamp(1, 6);
     final width = (contentWidth - spacing * (columns - 1)) / columns;
     return SliverGrid.builder(
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
@@ -595,6 +594,7 @@ class _CollectLibraryViewState extends State<CollectLibraryView>
         key: ValueKey('collect-${entries[index].bangumiItem.id}'),
         entry: entries[index],
         progress: watchProgressFor(
+          totalEpisodes: entries[index].bangumiItem.totalEpisodes,
           watchedEpisodes:
               widget.watchedById[entries[index].bangumiItem.id] ?? 0,
         ),
@@ -647,7 +647,9 @@ class _CollectLibraryViewState extends State<CollectLibraryView>
       };
     }
     return GeneralEmptyState(
-      icon: searching ? AnikumoIcons.search_off_rounded : AnikumoIcons.video_library_outlined,
+      icon: searching
+          ? AnikumoIcons.search_off_rounded
+          : AnikumoIcons.video_library_outlined,
       title: title,
     );
   }

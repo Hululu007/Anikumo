@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'package:anikumo/utils/async_serial_queue.dart';
+import 'package:anikumo/services/storage/safe_settings.dart';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
@@ -22,34 +24,55 @@ bool isScheduledDark(DateTime now) => now.hour >= 21 || now.hour < 6;
 class PerAnimePlayStore {
   PerAnimePlayStore._();
 
+  static final _writes = AsyncSerialQueue();
+
   static Map<String, double> _load() {
-    final raw = GStorage.getSetting(SettingsKeys.perAnimePlayJson);
+    final raw = readSettingOrDefault(SettingsKeys.perAnimePlayJson);
     if (raw.isEmpty) return const {};
     try {
       final decoded = jsonDecode(raw);
       if (decoded is! Map) return const {};
       return {
         for (final e in decoded.entries)
-          e.key.toString(): (e.value as num?)?.toDouble() ?? 1,
+          if (e.value is num && validSpeed((e.value as num).toDouble()))
+            e.key.toString(): (e.value as num).toDouble(),
       };
     } catch (_) {
       return const {};
     }
   }
 
+  static bool get enabled =>
+      readSettingOrDefault(SettingsKeys.rememberWorkSpeed);
+
+  static bool validSpeed(double speed) => speed.isFinite && speed > 0;
+
+  static double resolveSpeed({
+    double? remembered,
+    required double global,
+    required bool enabled,
+  }) => enabled && remembered != null && validSpeed(remembered)
+      ? remembered
+      : (validSpeed(global) ? global : 1.0);
+
+  static double initialSpeedFor(int bangumiId) => resolveSpeed(
+    remembered: speedFor(bangumiId),
+    global: readSettingOrDefault(SettingsKeys.defaultPlaySpeed),
+    enabled: enabled,
+  );
+
   static double? speedFor(int bangumiId) {
-    if (bangumiId <= 0) return null;
+    if (!enabled || bangumiId <= 0) return null;
     return _load()[bangumiId.toString()];
   }
 
-  static Future<void> saveSpeed(int bangumiId, double speed) async {
-    if (bangumiId <= 0) return;
-    final map = {..._load(), bangumiId.toString(): speed};
-    await GStorage.putSetting(
-      SettingsKeys.perAnimePlayJson,
-      jsonEncode(map),
-    );
-  }
+  static Future<void> saveSpeed(int bangumiId, double speed) => _writes.run(
+    () async {
+      if (!enabled || bangumiId <= 0 || !validSpeed(speed)) return;
+      final map = {..._load(), bangumiId.toString(): speed};
+      await GStorage.putSetting(SettingsKeys.perAnimePlayJson, jsonEncode(map));
+    },
+  );
 }
 
 // ── Title keyword filter (G7) ────────────────────────────────
@@ -114,7 +137,10 @@ class SavedSearchStore {
   }
 
   static Future<void> remove(String keyword) async {
-    final next = [for (final k in load()) if (k != keyword) k];
+    final next = [
+      for (final k in load())
+        if (k != keyword) k,
+    ];
     await GStorage.putSetting(
       SettingsKeys.savedAnimeSearchesJson,
       jsonEncode(next),
@@ -161,8 +187,7 @@ class PinLock {
 class SmoothMode {
   SmoothMode._();
 
-  static final ValueNotifier<bool> notifier =
-      ValueNotifier<bool>(_stored());
+  static final ValueNotifier<bool> notifier = ValueNotifier<bool>(_stored());
 
   static bool _stored() {
     try {
@@ -195,17 +220,19 @@ String buildAnimeHistoryCsv(List<History> histories) {
   final sorted = [...histories]
     ..sort((a, b) => b.lastWatchTime.compareTo(a.lastWatchTime));
   for (final history in sorted) {
-    buffer.writeln([
-      'anime',
-      _csvCell(
-        history.bangumiItem.nameCn.isNotEmpty
-            ? history.bangumiItem.nameCn
-            : history.bangumiItem.name,
-      ),
-      history.lastWatchEpisode.toString(),
-      history.lastWatchTime.toIso8601String(),
-      _csvCell(history.adapterName),
-    ].join(','));
+    buffer.writeln(
+      [
+        'anime',
+        _csvCell(
+          history.bangumiItem.nameCn.isNotEmpty
+              ? history.bangumiItem.nameCn
+              : history.bangumiItem.name,
+        ),
+        history.lastWatchEpisode.toString(),
+        history.lastWatchTime.toIso8601String(),
+        _csvCell(history.adapterName),
+      ].join(','),
+    );
   }
   return buffer.toString();
 }
@@ -216,15 +243,18 @@ String buildMangaHistoryCsv(List<MangaProgress> progress) {
   final sorted = [...progress]
     ..sort((a, b) => b.updatedAtMs.compareTo(a.updatedAtMs));
   for (final entry in sorted) {
-    buffer.writeln([
-      'manga',
-      _csvCell(entry.mangaTitle),
-      _csvCell(entry.chapterLabel),
-      (entry.page + 1).toString(),
-      DateTime.fromMillisecondsSinceEpoch(entry.updatedAtMs)
-          .toIso8601String(),
-      _csvCell(entry.mangaSource),
-    ].join(','));
+    buffer.writeln(
+      [
+        'manga',
+        _csvCell(entry.mangaTitle),
+        _csvCell(entry.chapterLabel),
+        (entry.page + 1).toString(),
+        DateTime.fromMillisecondsSinceEpoch(
+          entry.updatedAtMs,
+        ).toIso8601String(),
+        _csvCell(entry.mangaSource),
+      ].join(','),
+    );
   }
   return buffer.toString();
 }

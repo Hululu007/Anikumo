@@ -1,4 +1,6 @@
 import 'dart:convert';
+import '../storage/safe_settings.dart';
+import 'novel_source_updates.dart';
 
 import 'package:flutter/foundation.dart';
 
@@ -178,7 +180,89 @@ class NovelSources {
   /// registry instead of being dropped by the book-source
   /// parser, and the caller learns how many of each kind
   /// were added: (bookAdded, rssAdded).
-  static Future<(int, int)> importFromTextSplit(String text) async {
+  static Map<String, NovelSourceOrigin> origins() => NovelSourceOrigin.decode(
+    readSettingOrDefault(SettingsKeys.novelSourceOriginsJson),
+  );
+
+  static Future<void> _saveOrigins(Map<String, NovelSourceOrigin> map) =>
+      GStorage.putSetting(
+        SettingsKeys.novelSourceOriginsJson,
+        jsonEncode(map.map((key, value) => MapEntry(key, value.toJson()))),
+      );
+
+  /// Update just this source, not unrelated bundle members the user deleted.
+  /// Callers can inject a fetcher for deterministic/offline verification.
+  static Future<NovelSourceUpdate?> checkSourceUpdate(
+    String id, {
+    Future<LegadoResponse> Function(String)? fetch,
+  }) async {
+    final origin = origins()[id];
+    if (origin == null || !origin.canCheck) return null;
+    final response = await (fetch ?? LegadoHttp.fetchRaw)(origin.url);
+    if (response.statusCode >= 400) {
+      throw StateError('HTTP ${response.statusCode}');
+    }
+    final stored = LegadoParse.parseSourceArray(
+      readSettingOrDefault(SettingsKeys.novelInstalledSourcesJson),
+    );
+    Map<String, dynamic>? current;
+    for (final entry in stored) {
+      if (LegadoSourceDef.fromJson(entry)?.id == id) current = entry;
+    }
+    if (current == null) throw StateError('Source removed');
+    for (final entry in LegadoParse.parseSourceArray(response.body)) {
+      if (isRssSourceEntry(entry)) continue;
+      if (LegadoSourceDef.fromJson(entry)?.id != id) continue;
+      return NovelSourceUpdate(
+        id: id,
+        origin: origin,
+        contentHash: NovelSourceHash.text(response.body),
+        incoming: entry,
+        installedHash: NovelSourceHash.source(current),
+      );
+    }
+    throw const FormatException('Source missing from update payload');
+  }
+
+  static Future<void> applySourceUpdate(NovelSourceUpdate update) async {
+    // Guard against updates that were superseded while a confirmation was open.
+    final metadata = origins();
+    if (metadata[update.id]?.url != update.origin.url) {
+      throw StateError('Source origin changed');
+    }
+    final stored = LegadoParse.parseSourceArray(
+      readSettingOrDefault(SettingsKeys.novelInstalledSourcesJson),
+    );
+    final index = stored.indexWhere(
+      (entry) => LegadoSourceDef.fromJson(entry)?.id == update.id,
+    );
+    if (index < 0 ||
+        NovelSourceHash.source(stored[index]) != update.installedHash) {
+      throw StateError('Source changed or removed');
+    }
+    if (isRssSourceEntry(update.incoming) ||
+        LegadoSourceDef.fromJson(update.incoming)?.id != update.id) {
+      throw const FormatException('Invalid source update');
+    }
+    stored[index] = update.incoming;
+    metadata[update.id] = NovelSourceOrigin(
+      url: update.origin.url,
+      contentHash: update.contentHash,
+      sourceHash: NovelSourceHash.source(update.incoming),
+    );
+    await GStorage.putSetting(
+      SettingsKeys.novelInstalledSourcesJson,
+      jsonEncode(stored),
+    );
+    await _saveOrigins(metadata);
+    _invalidateImported();
+    revision.value++;
+  }
+
+  static Future<(int, int)> importFromTextSplit(
+    String text, {
+    String originUrl = '',
+  }) async {
     final incomingAll = LegadoParse.parseSourceArray(text);
     if (incomingAll.isEmpty) return (0, 0);
     final rssEntries = <Map<String, dynamic>>[
@@ -193,8 +277,9 @@ class NovelSources {
         if (!isRssSourceEntry(entry)) entry,
     ];
     if (incoming.isEmpty) return (0, rssAdded);
-    final existingRaw =
-        GStorage.getSetting(SettingsKeys.novelInstalledSourcesJson);
+    final existingRaw = readSettingOrDefault(
+      SettingsKeys.novelInstalledSourcesJson,
+    );
     final stored = LegadoParse.parseSourceArray(existingRaw);
     // Batch 65: dedupe on the NORMALIZED def id (trimmed
     // bookSourceUrl via fromJson) on both sides. Seeding
@@ -207,13 +292,34 @@ class NovelSources {
         if (LegadoSourceDef.fromJson(s) case final def?) def.id,
     };
     var added = 0;
+    final metadata = origins();
+    final payloadHash = NovelSourceHash.text(text);
     for (final json in incoming) {
       final def = LegadoSourceDef.fromJson(json);
       if (def == null) continue;
-      if (!seen.add(def.id)) continue;
+      if (!seen.add(def.id)) {
+        final current = stored.firstWhere(
+          (entry) => LegadoSourceDef.fromJson(entry)?.id == def.id,
+        );
+        if (originUrl.isNotEmpty &&
+            NovelSourceHash.source(current) == NovelSourceHash.source(json)) {
+          metadata[def.id] = NovelSourceOrigin(
+            url: originUrl,
+            contentHash: payloadHash,
+            sourceHash: NovelSourceHash.source(json),
+          );
+        }
+        continue;
+      }
       stored.add(json);
+      metadata[def.id] = NovelSourceOrigin(
+        url: originUrl,
+        contentHash: payloadHash,
+        sourceHash: NovelSourceHash.source(json),
+      );
       added++;
     }
+    await _saveOrigins(metadata);
     if (added > 0) {
       await GStorage.putSetting(
         SettingsKeys.novelInstalledSourcesJson,
@@ -248,7 +354,10 @@ class NovelSources {
       throw StateError('下载失败（${response.statusCode}）');
     }
     final probe = probeImport(response.body);
-    final added = await importFromTextSplit(response.body);
+    final added = await importFromTextSplit(
+      response.body,
+      originUrl: effective,
+    );
     return (added, probe);
   }
 
@@ -299,9 +408,8 @@ class NovelSources {
   /// the old `fromJson(s)?.id == id` test without paying a
   /// full def parse per entry per deletion.
   static bool _storedEntryIn(Map<String, dynamic> entry, Set<String> ids) {
-    final raw =
-        (entry['bookSourceUrl'] ?? entry['sourceUrl'] ?? entry['url'])
-            ?.toString();
+    final raw = (entry['bookSourceUrl'] ?? entry['sourceUrl'] ?? entry['url'])
+        ?.toString();
     if (raw == null) return false;
     return ids.contains(raw) || ids.contains(raw.trim());
   }
@@ -328,6 +436,8 @@ class NovelSources {
     // and re-importing it reported 都已存在.
     stored.removeWhere((s) => _storedEntryIn(s, ids));
     final removed = before - stored.length;
+    final metadata = origins()..removeWhere((id, _) => ids.contains(id));
+    await _saveOrigins(metadata);
     await GStorage.putSetting(
       SettingsKeys.novelInstalledSourcesJson,
       jsonEncode(stored),
@@ -398,10 +508,7 @@ class NovelSources {
       GStorage.getSetting(SettingsKeys.novelAutoDeleteDeadSources);
 
   static Future<void> setAutoDeleteDeadSources(bool value) async {
-    await GStorage.putSetting(
-      SettingsKeys.novelAutoDeleteDeadSources,
-      value,
-    );
+    await GStorage.putSetting(SettingsKeys.novelAutoDeleteDeadSources, value);
     revision.value++;
   }
 
@@ -539,5 +646,4 @@ class NovelSources {
     if (ids.isEmpty) return 0;
     return removeImportedBatch(ids);
   }
-
 }

@@ -1,11 +1,11 @@
 // CI-only release tool — not part of the app.
 //
-// Injects the built-in TMDB key, danmaku token and
-// DanDanPlay credential pair (obfuscated, same codec as
+// Injects the built-in TMDB key and DanDanPlay
+// credential pair (obfuscated, same codec as
 // the app-side key holders) from repository secrets into
 // the key-holder sources before a release build:
 //
-//   TMDB_API_KEY=... DANMU_API_TOKEN=... \
+//   TMDB_API_KEY=... DANDAN_APPID=... DANDAN_KEY=... \
 //     dart tool/ci_inject_secrets.dart
 //
 // The raw values arrive as environment variables and
@@ -18,9 +18,6 @@ import 'dart:io';
 
 const _tmdbMask = [
   0x41, 0x6e, 0x69, 0x6b, 0x75, 0x6d, 0x6f, 0x2d, 0x31, 0x33, 0x30,
-];
-const _danmuMask = [
-  0x41, 0x6e, 0x69, 0x6b, 0x75, 0x6d, 0x6f, 0x2d, 0x31, 0x36, 0x33,
 ];
 const _dandanMask = [
   0x41, 0x6e, 0x69, 0x6b, 0x75, 0x6d, 0x6f, 0x2d, 0x31, 0x39, 0x33,
@@ -73,13 +70,6 @@ Future<void> main() async {
     file: 'lib/services/tmdb/tmdb_key.dart',
     patternSource: r"const String kTmdbEncodedKey = '[^']*';",
     declaration: 'const String kTmdbEncodedKey',
-  );
-  await _inject(
-    envName: 'DANMU_API_TOKEN',
-    mask: _danmuMask,
-    file: 'lib/services/danmaku/danmu_token.dart',
-    patternSource: r"const String kBuiltinDanmuEncodedToken = '[^']*';",
-    declaration: 'const String kBuiltinDanmuEncodedToken',
   );
   await _inject(
     envName: 'DANDAN_APPID',

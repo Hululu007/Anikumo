@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'notification_quiet_hours.dart';
 
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:liuguang_core/liuguang_core.dart';
@@ -112,9 +113,7 @@ class UpdateNotificationService {
     try {
       const android = AndroidInitializationSettings('@mipmap/ic_launcher');
       const darwin = DarwinInitializationSettings();
-      const linux = LinuxInitializationSettings(
-        defaultActionName: 'Open',
-      );
+      const linux = LinuxInitializationSettings(defaultActionName: 'Open');
       const windows = WindowsInitializationSettings(
         appName: 'Anikumo',
         appUserModelId: 'com.anikumo.app',
@@ -144,7 +143,8 @@ class UpdateNotificationService {
     try {
       await _plugin
           .resolvePlatformSpecificImplementation<
-              AndroidFlutterLocalNotificationsPlugin>()
+            AndroidFlutterLocalNotificationsPlugin
+          >()
           ?.requestNotificationsPermission();
     } catch (e) {
       AnikumoLogger().w('UpdateNotify: permission request failed', error: e);
@@ -186,6 +186,7 @@ class UpdateNotificationService {
       body: body,
       category: key.split(':').first,
     );
+    if (NotificationQuietHours.active) return;
     try {
       await _plugin.show(
         key.hashCode & 0x7fffffff,
@@ -285,8 +286,9 @@ class UpdateNotificationService {
 
   static Future<void> _checkNovels() async {
     try {
-      final favorites =
-          NovelLibraryStore.loadFavorites().take(_maxNovelsPerRun).toList();
+      final favorites = NovelLibraryStore.loadFavorites()
+          .take(_maxNovelsPerRun)
+          .toList();
       if (favorites.isEmpty) return;
       final known = decodeKnown(
         GStorage.getSetting(SettingsKeys.notifyKnownNovelJson),

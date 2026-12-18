@@ -2,6 +2,7 @@ import 'package:anikumo/services/i18n/app_strings.dart';
 import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:anikumo/bean/dialog/dialog_helper.dart';
 import 'package:anikumo/bean/dialog/update_available_dialog.dart';
 import 'package:anikumo/request/config/api_endpoints.dart';
@@ -63,8 +64,49 @@ class UpdateInfo {
   }
 }
 
+/// Batch 298 (#11): asset-name tokens per Android ABI,
+/// most specific first. Release splits are named with
+/// the ABI in the file name (arm64 / armeabi-v7a /
+/// x86_64); a device must get the split it can actually
+/// install instead of the previous always-arm64 pick.
+const Map<String, List<String>> kApkAbiTokens = {
+  'arm64-v8a': ['arm64'],
+  'armeabi-v7a': ['armeabi', 'v7a'],
+  'x86_64': ['x86_64', 'x86-64'],
+  'x86': ['x86'],
+};
+
+/// Picks the APK asset for the device's supported ABIs
+/// (Build.SUPPORTED_ABIS order = preference order).
+/// Falls back to arm64, then to the first APK. Pure —
+/// unit-tested.
+Map<String, dynamic>? pickApkAsset(
+  List<Map<String, dynamic>> apkAssets,
+  List<String> supportedAbis,
+) {
+  if (apkAssets.isEmpty) return null;
+  String nameOf(Map<String, dynamic> asset) =>
+      (asset['name'] as String?)?.toLowerCase() ?? '';
+  for (final abi in supportedAbis) {
+    final tokens = kApkAbiTokens[abi.toLowerCase()];
+    if (tokens == null) continue;
+    for (final asset in apkAssets) {
+      final name = nameOf(asset);
+      // The x86 token must not swallow an x86_64 split
+      // when the device only supports plain x86.
+      if (abi.toLowerCase() == 'x86' && name.contains('x86_64')) continue;
+      if (tokens.any(name.contains)) return asset;
+    }
+  }
+  for (final asset in apkAssets) {
+    if (nameOf(asset).contains('arm64')) return asset;
+  }
+  return apkAssets.first;
+}
+
 Map<String, dynamic>? getUpdateAssetForType(
-    List<dynamic> assets, InstallationType type) {
+    List<dynamic> assets, InstallationType type,
+    {List<String> supportedAbis = const []}) {
   final patterns = getUpdateFilePatterns(type).map((p) => p.toLowerCase());
 
   try {
@@ -75,20 +117,28 @@ Map<String, dynamic>? getUpdateAssetForType(
     if (matches.isEmpty) {
       return null;
     }
-    // Batch 85: our releases ship several APK splits
-    // (arm64 / armeabi-v7a / x86_64) that all match the
-    // pattern — the phones this runs on are arm64, so
-    // prefer that asset when present.
-    for (final asset in matches) {
-      final name = (asset['name'] as String?)?.toLowerCase() ?? '';
-      if (name.contains('arm64')) {
-        return asset;
-      }
+    if (type == InstallationType.androidApk) {
+      return pickApkAsset(matches, supportedAbis);
     }
     return matches.first;
   } catch (_) {
     return null;
   }
+}
+
+/// Batch 298 (#11): what tapping 立即安装 should do on
+/// Android — fire the installer, or first guide the
+/// user to the unknown-apps grant. Pure — unit-tested.
+enum UpdateInstallAction { proceed, guideInstallPermission }
+
+UpdateInstallAction updateInstallAction({
+  required bool isAndroid,
+  required bool canRequestPackageInstalls,
+}) {
+  if (isAndroid && !canRequestPackageInstalls) {
+    return UpdateInstallAction.guideInstallPermission;
+  }
+  return UpdateInstallAction.proceed;
 }
 
 String getUpdateFileHashFromAsset(Map<String, dynamic> asset) {
@@ -113,8 +163,11 @@ List<String> getUpdateFilePatterns(InstallationType installationType) {
       // token, so match on the extension alone (the arm64
       // split is preferred in getUpdateAssetForType).
       return ['.apk'];
-    case InstallationType.linuxDeb:
     case InstallationType.linuxTar:
+      // Batch 298 (#11): releases ship a Linux tar.gz;
+      // download it in-app and reveal it for extraction.
+      return ['linux', '.tar'];
+    case InstallationType.linuxDeb:
     case InstallationType.ios:
     case InstallationType.unknown:
       return [];
@@ -283,7 +336,11 @@ class AutoUpdater {
         return;
       }
 
-      final asset = getUpdateAssetForType(updateInfo.assets, selectedType);
+      final supportedAbis = selectedType == InstallationType.androidApk
+          ? await _supportedAbis()
+          : const <String>[];
+      final asset = getUpdateAssetForType(updateInfo.assets, selectedType,
+          supportedAbis: supportedAbis);
       final downloadUrl = getUpdateDownloadUrlFromAsset(asset, source);
       if (asset == null || downloadUrl.isEmpty) {
         AnikumoDialog.showToast(message: S.f('没有找到 {} 的下载链接', [S.t(selectedType.label)]));
@@ -302,22 +359,23 @@ class AutoUpdater {
         assets: updateInfo.assets,
       );
 
-      _downloadUpdate(downloadInfo, expectedHash);
+      final expectedSize = (asset['size'] as num?)?.toInt() ?? 0;
+      _downloadUpdate(downloadInfo, expectedHash, expectedSize);
     } catch (e) {
       AnikumoDialog.showToast(message: S.f('下载失败: {}', [e.toString()]));
       AnikumoLogger().e('Update: download update failed', error: e);
     }
   }
 
-  Future<void> _downloadUpdate(
-      UpdateInfo updateInfo, String expectedHash) async {
+  Future<void> _downloadUpdate(UpdateInfo updateInfo, String expectedHash,
+      int expectedSize) async {
     if (_downloadDialogs.isRunning) return;
     await _downloadDialogs.run((task) async {
       _downloadProgress.value = 0;
       final cancelToken = CancelToken();
       final downloadPath = await task.loading(
         action: () => _downloadFile(updateInfo.downloadUrl, updateInfo.version,
-            expectedHash, cancelToken),
+            expectedHash, expectedSize, cancelToken),
         onCancel: cancelToken.cancel,
         builder: (context) {
           return AlertDialog(
@@ -465,12 +523,13 @@ class AutoUpdater {
   }
 
   Future<String> _downloadFile(String url, String version, String expectedHash,
-      CancelToken cancelToken) async {
+      int expectedSize, CancelToken cancelToken) async {
     final tempDir = await getTemporaryDirectory();
     return downloadUpdateFile(
       url: url,
       filePath: '${tempDir.path}/${_getFileNameFromUrl(url, version)}',
       expectedHash: expectedHash,
+      expectedSize: expectedSize,
       cancelToken: cancelToken,
       onReceiveProgress: (received, total) {
         _downloadProgress.value = total > 0 ? received / total : 0;
@@ -503,7 +562,25 @@ class AutoUpdater {
           await Process.start('open', [filePath]);
           await AppExit.quit();
         }
+      } else if (Platform.isLinux) {
+        // Batch 298 (#11): no installer to launch for a
+        // tar.gz — reveal it and let the user extract.
+        _revealInFileManager(filePath);
+        AnikumoDialog.showToast(message: S.t('更新包已下载，请解压后替换程序文件'));
       } else if (Platform.isAndroid) {
+        // Batch 298 (#11): without the unknown-apps grant
+        // the installer intent dead-ends; guide first.
+        final canInstall = await _canRequestPackageInstalls();
+        if (updateInstallAction(
+              isAndroid: true,
+              canRequestPackageInstalls: canInstall,
+            ) ==
+            UpdateInstallAction.guideInstallPermission) {
+          AnikumoDialog.showToast(
+              message: S.t('请先允许 Anikumo 安装未知应用，再点立即安装'));
+          await _openInstallPermissionSettings();
+          return;
+        }
         final result = await OpenFilex.open(filePath);
         if (result.type != ResultType.done) {
           AnikumoDialog.showToast(message: S.f('无法打开安装文件: {}', [result.message]));
@@ -513,6 +590,42 @@ class AutoUpdater {
     } catch (e) {
       AnikumoDialog.showToast(message: S.f('启动安装程序失败: {}', [e.toString()]));
       AnikumoLogger().e('Update: launch installer failed', error: e);
+    }
+  }
+
+  static const MethodChannel _updateChannel =
+      MethodChannel('com.anikumo.app/update');
+
+  Future<List<String>> _supportedAbis() async {
+    if (!Platform.isAndroid) return const [];
+    try {
+      final abis =
+          await _updateChannel.invokeListMethod<String>('getSupportedAbis');
+      return abis ?? const [];
+    } catch (e) {
+      AnikumoLogger().w('Update: ABI query failed', error: e);
+      return const [];
+    }
+  }
+
+  Future<bool> _canRequestPackageInstalls() async {
+    try {
+      return await _updateChannel
+              .invokeMethod<bool>('canRequestPackageInstalls') ??
+          true;
+    } catch (_) {
+      // Older builds without the channel: let the system
+      // installer surface its own prompt.
+      return true;
+    }
+  }
+
+  Future<void> _openInstallPermissionSettings() async {
+    try {
+      await _updateChannel.invokeMethod<void>(
+          'openInstallPermissionSettings');
+    } catch (e) {
+      AnikumoLogger().w('Update: install settings open failed', error: e);
     }
   }
 

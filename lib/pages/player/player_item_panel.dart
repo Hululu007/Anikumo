@@ -948,7 +948,13 @@ class _PlayerItemPanelState extends State<PlayerItemPanel> {
                       }
                       await widget.enterAndroidPictureInPicture();
                     },
-                    tooltip: S.t('画中画'),
+                    // Batch 297 (#27): on desktop this is
+                    // the mini window mode.
+                    tooltip: isDesktop()
+                        ? (videoPageController.isPip
+                            ? S.t('退出迷你模式')
+                            : S.t('迷你模式'))
+                        : S.t('画中画'),
                     icon: const Icon(
                       AnikumoIcons.picture_in_picture,
                       color: Colors.white,
@@ -1073,6 +1079,14 @@ class _PlayerItemPanelState extends State<PlayerItemPanel> {
                       playerController: playerController,
                     ),
                     label: S.t('音频均衡器'),
+                  ),
+                  // Batch 299 (#22): clarity selection.
+                  AnikumoMenuItem(
+                    onPressed: () => showVideoQualitySheet(
+                      context,
+                      playerController: playerController,
+                    ),
+                    label: S.t('清晰度'),
                   ),
                   // Batch 273 (#12): timestamp bookmarks.
                   AnikumoMenuItem(

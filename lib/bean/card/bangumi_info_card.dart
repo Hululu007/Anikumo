@@ -16,11 +16,17 @@ class BangumiInfoCardV extends StatefulWidget {
     required this.bangumiItem,
     required this.isLoading,
     required this.showRating,
+    this.onRate,
   });
 
   final BangumiItem bangumiItem;
   final bool isLoading;
   final bool showRating;
+
+  /// Batch 292: when set, a 评分 button sits beside the
+  /// collect button in the card's action row (the same
+  /// review editor the 吐槽 tab opens).
+  final VoidCallback? onRate;
 
   @override
   State<BangumiInfoCardV> createState() => _BangumiInfoCardVState();
@@ -34,9 +40,7 @@ class _BangumiInfoCardVState extends State<BangumiInfoCardV> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            S.t('  评分透视:'),
-          ),
+          Text(S.t('  评分透视:')),
           SizedBox(height: 16),
           AspectRatio(
             aspectRatio: 2,
@@ -65,13 +69,16 @@ class _BangumiInfoCardVState extends State<BangumiInfoCardV> {
                     getTooltipItem: (group, groupIndex, rod, rodIndex) {
                       var percentage =
                           widget.bangumiItem.votesCount[groupIndex] /
-                              widget.bangumiItem.votes *
-                              100;
+                          widget.bangumiItem.votes *
+                          100;
                       return BarTooltipItem(
-                        S.f('{}% ({}人)', [percentage.toStringAsFixed(2), widget.bangumiItem.votesCount[groupIndex]]),
+                        S.f('{}% ({}人)', [
+                          percentage.toStringAsFixed(2),
+                          widget.bangumiItem.votesCount[groupIndex],
+                        ]),
                         TextStyle(
-                            color:
-                                Theme.of(context).colorScheme.onInverseSurface),
+                          color: Theme.of(context).colorScheme.onInverseSurface,
+                        ),
                       );
                     },
                   ),
@@ -87,9 +94,10 @@ class _BangumiInfoCardVState extends State<BangumiInfoCardV> {
                             ? Theme.of(context).colorScheme.primary
                             : Theme.of(context).disabledColor,
                         width: 20,
-                        borderRadius:
-                            BorderRadius.vertical(top: Radius.circular(5)),
-                      )
+                        borderRadius: BorderRadius.vertical(
+                          top: Radius.circular(5),
+                        ),
+                      ),
                     ],
                     // showingTooltipIndicators: [0],
                   ),
@@ -142,24 +150,26 @@ class _BangumiInfoCardVState extends State<BangumiInfoCardV> {
                 Flexible(
                   child: AspectRatio(
                     aspectRatio: 0.65,
-                    child: LayoutBuilder(builder: (context, boxConstraints) {
-                      final double maxWidth = boxConstraints.maxWidth;
-                      final double maxHeight = boxConstraints.maxHeight;
-                      return Hero(
-                        transitionOnUserGestures: true,
-                        flightShuttleBuilder:
-                            NetworkImgLayer.heroFlightShuttleBuilder,
-                        tag: widget.bangumiItem.id,
-                        child: NetworkImgLayer(
-                          src: widget.bangumiItem.images['large'] ?? '',
-                          fallbackSrc: widget.bangumiItem.images['common'],
-                          width: maxWidth,
-                          height: maxHeight,
-                          fadeInDuration: const Duration(milliseconds: 0),
-                          fadeOutDuration: const Duration(milliseconds: 0),
-                        ),
-                      );
-                    }),
+                    child: LayoutBuilder(
+                      builder: (context, boxConstraints) {
+                        final double maxWidth = boxConstraints.maxWidth;
+                        final double maxHeight = boxConstraints.maxHeight;
+                        return Hero(
+                          transitionOnUserGestures: true,
+                          flightShuttleBuilder:
+                              NetworkImgLayer.heroFlightShuttleBuilder,
+                          tag: widget.bangumiItem.id,
+                          child: NetworkImgLayer(
+                            src: widget.bangumiItem.images['large'] ?? '',
+                            fallbackSrc: widget.bangumiItem.images['common'],
+                            width: maxWidth,
+                            height: maxHeight,
+                            fadeInDuration: const Duration(milliseconds: 0),
+                            fadeOutDuration: const Duration(milliseconds: 0),
+                          ),
+                        );
+                      },
+                    ),
                   ),
                 ),
                 SizedBox(width: 16),
@@ -182,9 +192,7 @@ class _BangumiInfoCardVState extends State<BangumiInfoCardV> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(
-                                    S.t('放送开始:'),
-                                  ),
+                                  Text(S.t('放送开始:')),
                                   Text(
                                     widget.bangumiItem.airDate == ''
                                         ? '2000-11-11' // Skeleton Loader 占位符
@@ -192,14 +200,17 @@ class _BangumiInfoCardVState extends State<BangumiInfoCardV> {
                                     style: TextStyle(
                                       fontSize: 20,
                                       fontWeight: FontWeight.bold,
-                                      color:
-                                          Theme.of(context).colorScheme.primary,
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.primary,
                                     ),
                                   ),
                                   SizedBox(height: 8),
                                   Text(
                                     widget.showRating
-                                        ? S.f('{} 人评分:', [widget.bangumiItem.votes])
+                                        ? S.f('{} 人评分:', [
+                                            widget.bangumiItem.votes,
+                                          ])
                                         : S.t('*** 人评分:'),
                                   ),
                                   if (widget.isLoading)
@@ -209,9 +220,9 @@ class _BangumiInfoCardVState extends State<BangumiInfoCardV> {
                                       style: TextStyle(
                                         fontSize: 20,
                                         fontWeight: FontWeight.bold,
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .primary,
+                                        color: Theme.of(
+                                          context,
+                                        ).colorScheme.primary,
                                       ),
                                     ),
                                   if (!widget.isLoading)
@@ -224,9 +235,9 @@ class _BangumiInfoCardVState extends State<BangumiInfoCardV> {
                                           style: TextStyle(
                                             fontSize: 16,
                                             fontWeight: FontWeight.bold,
-                                            color: Theme.of(context)
-                                                .colorScheme
-                                                .primary,
+                                            color: Theme.of(
+                                              context,
+                                            ).colorScheme.primary,
                                           ),
                                         ),
                                         const SizedBox(width: 8),
@@ -234,23 +245,21 @@ class _BangumiInfoCardVState extends State<BangumiInfoCardV> {
                                           itemCount: 5,
                                           rating: widget.showRating
                                               ? widget.bangumiItem.ratingScore
-                                                      .toDouble() /
-                                                  2
+                                                        .toDouble() /
+                                                    2
                                               : 0,
                                           itemBuilder: (context, index) => Icon(
                                             AnikumoIcons.star_rounded,
-                                            color: Theme.of(context)
-                                                .colorScheme
-                                                .primary,
+                                            color: Theme.of(
+                                              context,
+                                            ).colorScheme.primary,
                                           ),
                                           itemSize: 20.0,
                                         ),
                                       ],
                                     ),
                                   SizedBox(height: 8),
-                                  Text(
-                                    'Bangumi Ranked:',
-                                  ),
+                                  Text('Bangumi Ranked:'),
                                   Text(
                                     widget.showRating
                                         ? '#${widget.bangumiItem.rank}'
@@ -258,8 +267,9 @@ class _BangumiInfoCardVState extends State<BangumiInfoCardV> {
                                     style: TextStyle(
                                       fontSize: 20,
                                       fontWeight: FontWeight.bold,
-                                      color:
-                                          Theme.of(context).colorScheme.primary,
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.primary,
                                     ),
                                   ),
                                 ],
@@ -267,12 +277,31 @@ class _BangumiInfoCardVState extends State<BangumiInfoCardV> {
                             ),
                           ),
                         ),
-                        SizedBox(
-                          width: 120,
-                          height: 40,
-                          child: CollectButton.extend(
-                            bangumiItem: widget.bangumiItem,
-                          ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            SizedBox(
+                              width: 120,
+                              height: 40,
+                              child: CollectButton.extend(
+                                bangumiItem: widget.bangumiItem,
+                              ),
+                            ),
+                            if (widget.onRate != null) ...[
+                              const SizedBox(width: 8),
+                              SizedBox(
+                                height: 40,
+                                child: OutlinedButton.icon(
+                                  onPressed: widget.onRate,
+                                  icon: const Icon(
+                                    AnikumoIcons.star_rounded,
+                                    size: 18,
+                                  ),
+                                  label: Text(S.t('评分')),
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                       ],
                     ),

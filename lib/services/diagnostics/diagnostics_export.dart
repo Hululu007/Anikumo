@@ -7,6 +7,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:anikumo/services/build_info.dart';
+import 'package:anikumo/services/diagnostics/crash_log_export.dart';
 import 'package:anikumo/services/manga/manga_library.dart';
 import 'package:anikumo/services/novel/novel_library.dart';
 import 'package:anikumo/services/storage/settings_keys.dart';
@@ -52,7 +53,18 @@ abstract final class DiagnosticsExport {
         final tail = bytes.length > 200 * 1024
             ? bytes.sublist(bytes.length - 200 * 1024)
             : bytes;
-        archive.addFile(ArchiveFile('anikumo_logs_tail.log', tail.length, tail));
+        // Batch 297 (#10): the tail is redacted line by
+        // line — request logs can carry tokens/cookies.
+        final redacted = utf8.encode(
+          utf8
+              .decode(tail, allowMalformed: true)
+              .split('\n')
+              .map(redactLogSecrets)
+              .join('\n'),
+        );
+        archive.addFile(
+          ArchiveFile('anikumo_logs_tail.log', redacted.length, redacted),
+        );
       }
     } catch (_) {
       // A missing log never sinks the bundle.

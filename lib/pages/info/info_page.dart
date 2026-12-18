@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
@@ -26,6 +25,8 @@ import 'package:anikumo/pages/video/video_playback_args.dart';
 import 'package:anikumo/plugins/plugins_controller.dart';
 import 'package:anikumo/services/logging/logger.dart';
 import 'package:anikumo/services/player/mini_player_session.dart';
+import 'package:anikumo/services/player/watch_history_lookup.dart';
+import 'package:anikumo/services/ui/immersive_home.dart';
 import 'package:anikumo/services/platform/desktop_window_config.dart';
 import 'package:anikumo/services/storage/storage.dart';
 import 'package:anikumo/utils/device.dart';
@@ -68,8 +69,9 @@ class _InfoPageState extends State<InfoPage>
   // entries resolve faster than that, and the floor itself
   // became the perceived entry delay. 250ms still prevents
   // a one-frame skeleton flash.
-  static const Duration _minimumBangumiInfoLoadingDuration =
-      Duration(milliseconds: 250);
+  static const Duration _minimumBangumiInfoLoadingDuration = Duration(
+    milliseconds: 250,
+  );
 
   InfoController get infoController => widget.infoController;
   late final TabController infoTabController;
@@ -104,8 +106,9 @@ class _InfoPageState extends State<InfoPage>
       charactersIsEmpty = false;
     });
     try {
-      await infoController
-          .queryBangumiCharactersByID(infoController.bangumiItem.id);
+      await infoController.queryBangumiCharactersByID(
+        infoController.bangumiItem.id,
+      );
       if (mounted) {
         setState(() {
           charactersIsLoading = false;
@@ -133,8 +136,9 @@ class _InfoPageState extends State<InfoPage>
       staffIsEmpty = false;
     });
     try {
-      await infoController
-          .queryBangumiStaffsByID(infoController.bangumiItem.id);
+      await infoController.queryBangumiStaffsByID(
+        infoController.bangumiItem.id,
+      );
       if (mounted) {
         setState(() {
           staffIsLoading = false;
@@ -156,8 +160,9 @@ class _InfoPageState extends State<InfoPage>
 
   Future<void> loadRelations() async {
     try {
-      await infoController
-          .queryBangumiRelationsByID(infoController.bangumiItem.id);
+      await infoController.queryBangumiRelationsByID(
+        infoController.bangumiItem.id,
+      );
     } catch (e) {
       AnikumoLogger().e('InfoPage: failed to load relations', error: e);
     }
@@ -171,8 +176,9 @@ class _InfoPageState extends State<InfoPage>
     });
     try {
       await infoController.queryBangumiCommentsByID(
-          infoController.bangumiItem.id,
-          refresh: !loadMore);
+        infoController.bangumiItem.id,
+        refresh: !loadMore,
+      );
       if (mounted) {
         setState(() {
           commentsIsLoading = false;
@@ -191,8 +197,9 @@ class _InfoPageState extends State<InfoPage>
   }
 
   Future<void> _openReviewEditor() async {
-    final token =
-        GStorage.getSetting(SettingsKeys.bangumiAccessToken).toString().trim();
+    final token = GStorage.getSetting(
+      SettingsKeys.bangumiAccessToken,
+    ).toString().trim();
     // Batch 288 (#19): the editor no longer hard-blocks
     // without a token or a collection. No token → the
     // review is kept locally and labelled as unsynced;
@@ -202,8 +209,9 @@ class _InfoPageState extends State<InfoPage>
     // connected flow and kept on-device in the local
     // one.
     final localOnly = token.isEmpty;
-    var localType = infoController.collectController
-        .getCollectType(infoController.bangumiItem);
+    var localType = infoController.collectController.getCollectType(
+      infoController.bangumiItem,
+    );
     if (localType == 0) {
       localType = CollectType.watched.value;
       if (!localOnly) {
@@ -251,8 +259,8 @@ class _InfoPageState extends State<InfoPage>
         message: localOnly
             ? S.t('已保存到本地，未同步到 Bangumi')
             : editing
-                ? S.t('吐槽已更新')
-                : S.t('吐槽已发表'),
+            ? S.t('吐槽已更新')
+            : S.t('吐槽已发表'),
       );
     }
   }
@@ -301,8 +309,9 @@ class _InfoPageState extends State<InfoPage>
 
   Future<void> onCommentsTabSelected() async {
     final interest = infoController.bangumiItem.interest;
-    final token =
-        GStorage.getSetting(SettingsKeys.bangumiAccessToken).toString().trim();
+    final token = GStorage.getSetting(
+      SettingsKeys.bangumiAccessToken,
+    ).toString().trim();
     if (interest != null && token.isNotEmpty) {
       final updated = await infoController.fillInterestUserProfileIfNeeded();
       if (!mounted) return;
@@ -339,8 +348,10 @@ class _InfoPageState extends State<InfoPage>
         type: 'attach',
       );
     } catch (e) {
-      AnikumoLogger()
-          .e('InfoPage: failed to query bangumi info by ID', error: e);
+      AnikumoLogger().e(
+        'InfoPage: failed to query bangumi info by ID',
+        error: e,
+      );
     } finally {
       if (mounted) {
         await _waitForMinimumBangumiInfoLoadingDuration(loadingStartedAt);
@@ -388,7 +399,8 @@ class _InfoPageState extends State<InfoPage>
   }
 
   Future<void> _waitForMinimumBangumiInfoLoadingDuration(
-      DateTime loadingStartedAt) async {
+    DateTime loadingStartedAt,
+  ) async {
     final elapsed = DateTime.now().difference(loadingStartedAt);
     final remaining = _minimumBangumiInfoLoadingDuration - elapsed;
     if (remaining > Duration.zero) {
@@ -400,180 +412,232 @@ class _InfoPageState extends State<InfoPage>
   Widget build(BuildContext context) {
     final showWindowButton = DesktopWindowConfig.showWindowButton;
     final topOffset = Platform.isMacOS && showWindowButton ? 22.0 : 0.0;
-    return Scaffold(
-      body: NestedScrollView(
-        headerSliverBuilder: (BuildContext context, bool innerBoxIsScrolled) {
-          return <Widget>[
-            SliverOverlapAbsorber(
-              handle: NestedScrollView.sliverOverlapAbsorberHandleFor(context),
-              sliver: SliverAppBar.medium(
-                title: EmbeddedNativeControlArea(
-                  child: dtb.DragToMoveArea(
-                    child: Container(
-                      width: double.infinity,
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        infoController.bangumiItem.nameCn == ''
-                            ? infoController.bangumiItem.name
-                            : infoController.bangumiItem.nameCn,
+    // Batch 292: scheme-1 immersive reskin, scoped to
+    // this page's subtree (same derivation as the home).
+    return Theme(
+      data: immersiveHomeTheme(Theme.of(context)),
+      child: Scaffold(
+        backgroundColor: ImmersivePalette.background,
+        body: NestedScrollView(
+          headerSliverBuilder: (BuildContext context, bool innerBoxIsScrolled) {
+            return <Widget>[
+              SliverOverlapAbsorber(
+                handle: NestedScrollView.sliverOverlapAbsorberHandleFor(
+                  context,
+                ),
+                sliver: SliverAppBar.medium(
+                  backgroundColor: ImmersivePalette.background,
+                  surfaceTintColor: Colors.transparent,
+                  foregroundColor: ImmersivePalette.ink,
+                  title: EmbeddedNativeControlArea(
+                    child: dtb.DragToMoveArea(
+                      child: Container(
+                        width: double.infinity,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          infoController.bangumiItem.nameCn == ''
+                              ? infoController.bangumiItem.name
+                              : infoController.bangumiItem.nameCn,
+                        ),
                       ),
                     ),
                   ),
-                ),
-                automaticallyImplyLeading: false,
-                scrolledUnderElevation: 0.0,
-                leading: EmbeddedNativeControlArea(
-                  child: IconButton(
-                    tooltip: S.t('返回'),
-                    onPressed: () {
-                      context.maybePop();
-                    },
-                    icon: Icon(AnikumoIcons.arrow_back),
+                  automaticallyImplyLeading: false,
+                  scrolledUnderElevation: 0.0,
+                  leading: EmbeddedNativeControlArea(
+                    child: IconButton(
+                      tooltip: S.t('返回'),
+                      onPressed: () {
+                        context.maybePop();
+                      },
+                      icon: Icon(AnikumoIcons.arrow_back),
+                    ),
                   ),
-                ),
-                actions: [
-                  if (innerBoxIsScrolled)
+                  actions: [
+                    if (innerBoxIsScrolled)
+                      EmbeddedNativeControlArea(
+                        child: CollectButton(
+                          bangumiItem: infoController.bangumiItem,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
                     EmbeddedNativeControlArea(
-                      child: CollectButton(
+                      child: InfoActionsMenu(
                         bangumiItem: infoController.bangumiItem,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
                       ),
                     ),
-                  EmbeddedNativeControlArea(
-                    child: InfoActionsMenu(
-                      bangumiItem: infoController.bangumiItem,
-                    ),
-                  ),
-                  if (isDesktop() && !showWindowButton)
-                    CloseButton(onPressed: () => windowManager.close()),
-                  SizedBox(width: 8),
-                ],
-                toolbarHeight: kToolbarHeight + topOffset,
-                stretch: true,
-                centerTitle: false,
-                expandedHeight:
-                    308 + kTextTabBarHeight + kToolbarHeight + topOffset,
-                collapsedHeight: kTextTabBarHeight +
-                    kToolbarHeight +
-                    MediaQuery.paddingOf(context).top +
-                    topOffset,
-                flexibleSpace: FlexibleSpaceBar(
-                  collapseMode: CollapseMode.pin,
-                  background: Observer(builder: (context) {
-                    final showBangumiInfoSkeleton =
-                        _isShowingBangumiInfoSkeleton;
-                    return Stack(
-                      children: [
-                        if (!showBangumiInfoSkeleton)
-                          Positioned.fill(
-                            bottom: kTextTabBarHeight,
-                            child: IgnorePointer(
-                              child: _InfoHeaderBackground(
-                                imageUrl: infoController
-                                        .bangumiItem.images['large'] ??
-                                    '',
+                    if (isDesktop() && !showWindowButton)
+                      CloseButton(onPressed: () => windowManager.close()),
+                    SizedBox(width: 8),
+                  ],
+                  toolbarHeight: kToolbarHeight + topOffset,
+                  stretch: true,
+                  centerTitle: false,
+                  // Batch 292: taller hero so the full-bleed
+                  // cover owns the first screen (was 308).
+                  expandedHeight:
+                      immersiveDetailHeroHeight(
+                        MediaQuery.sizeOf(context).width,
+                      ) +
+                      kTextTabBarHeight +
+                      topOffset,
+                  collapsedHeight:
+                      kTextTabBarHeight +
+                      kToolbarHeight +
+                      MediaQuery.paddingOf(context).top +
+                      topOffset,
+                  flexibleSpace: FlexibleSpaceBar(
+                    collapseMode: CollapseMode.pin,
+                    background: Observer(
+                      builder: (context) {
+                        final showBangumiInfoSkeleton =
+                            _isShowingBangumiInfoSkeleton;
+                        return Stack(
+                          children: [
+                            if (!showBangumiInfoSkeleton)
+                              Positioned.fill(
+                                bottom: kTextTabBarHeight,
+                                child: IgnorePointer(
+                                  child: _InfoHeaderBackground(
+                                    imageUrl:
+                                        infoController
+                                            .bangumiItem
+                                            .images['large'] ??
+                                        '',
+                                  ),
+                                ),
                               ),
-                            ),
-                          ),
-                        SafeArea(
-                          bottom: false,
-                          child: EmbeddedNativeControlArea(
-                            child: Align(
-                              alignment: Alignment.topCenter,
-                              child: Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                    16, kToolbarHeight, 16, 0),
-                                child: BangumiInfoCardV(
-                                  bangumiItem: infoController.bangumiItem,
-                                  isLoading: showBangumiInfoSkeleton,
-                                  showRating: showRating,
+                            SafeArea(
+                              bottom: false,
+                              child: EmbeddedNativeControlArea(
+                                child: Align(
+                                  alignment: Alignment.topCenter,
+                                  child: Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      16,
+                                      kToolbarHeight,
+                                      16,
+                                      0,
+                                    ),
+                                    child: BangumiInfoCardV(
+                                      bangumiItem: infoController.bangumiItem,
+                                      isLoading: showBangumiInfoSkeleton,
+                                      showRating: showRating,
+                                      onRate: _openReviewEditor,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                        ),
-                      ],
-                    );
-                  }),
-                ),
-                forceElevated: innerBoxIsScrolled,
-                bottom: TabBar(
-                  controller: infoTabController,
-                  isScrollable: true,
-                  tabAlignment: TabAlignment.center,
-                  dividerHeight: 0,
-                  tabs: _infoTabs.map((name) => Tab(text: S.t(name))).toList(),
-                  // Batch 149: no onTap interception anymore —
-                  // 选集 is a real tab whose content (the
-                  // embedded episode picker) switches in place
-                  // below, like every other tab.
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                  forceElevated: innerBoxIsScrolled,
+                  bottom: TabBar(
+                    controller: infoTabController,
+                    isScrollable: true,
+                    tabAlignment: TabAlignment.center,
+                    dividerHeight: 0,
+                    labelColor: ImmersivePalette.accent,
+                    unselectedLabelColor: ImmersivePalette.muted,
+                    indicatorColor: ImmersivePalette.accent,
+                    tabs: _infoTabs
+                        .map((name) => Tab(text: S.t(name)))
+                        .toList(),
+                    // Batch 149: no onTap interception anymore —
+                    // 选集 is a real tab whose content (the
+                    // embedded episode picker) switches in place
+                    // below, like every other tab.
+                  ),
                 ),
               ),
-            ),
-          ];
-        },
-        body: Observer(builder: (context) {
-          final showBangumiInfoSkeleton = _isShowingBangumiInfoSkeleton;
-          return InfoTabView(
-            tabController: infoTabController,
-            bangumiItem: infoController.bangumiItem,
-            commentsQueryTimeout: commentsQueryTimeout,
-            commentsHasLoaded: commentsHasLoaded,
-            charactersQueryTimeout: charactersQueryTimeout,
-            charactersIsEmpty: charactersIsEmpty,
-            staffQueryTimeout: staffQueryTimeout,
-            staffIsEmpty: staffIsEmpty,
-            loadMoreComments: loadMoreComments,
-            loadCharacters: loadCharacters,
-            loadStaff: loadStaff,
-            commentsList: infoController.commentsList.toList(growable: false),
-            commentsIsLoading: commentsIsLoading,
-            onWriteReview: _openReviewEditor,
-            infoController: infoController,
-            episodeTabIndex: _episodeTabIndex,
-            hasPlugins: widget.pluginsController.pluginList.isNotEmpty,
-            characterList: infoController.characterList,
-            staffList: infoController.staffList,
-            relationList: infoController.relationList,
-            relationsIsLoading: infoController.relationsIsLoading,
-            relationsQueryTimeout: infoController.relationsQueryTimeout,
-            relationsHasLoaded: infoController.relationsHasLoaded,
-            loadRelations: loadRelations,
-            isLoading: showBangumiInfoSkeleton,
-          );
-        }),
-      ),
-      // Batch 128: 选集 moved beside 概览 in the tab strip —
-      // the floating button is back to just 开始观看.
-      floatingActionButton: FloatingActionButton.extended(
-        tooltip: S.t('开始观看'),
-        onPressed: _startWatching,
-        label: Text(S.t('开始观看')),
-        icon: const Icon(AnikumoIcons.play_arrow_rounded),
+            ];
+          },
+          body: Observer(
+            builder: (context) {
+              final showBangumiInfoSkeleton = _isShowingBangumiInfoSkeleton;
+              return InfoTabView(
+                tabController: infoTabController,
+                bangumiItem: infoController.bangumiItem,
+                commentsQueryTimeout: commentsQueryTimeout,
+                commentsHasLoaded: commentsHasLoaded,
+                charactersQueryTimeout: charactersQueryTimeout,
+                charactersIsEmpty: charactersIsEmpty,
+                staffQueryTimeout: staffQueryTimeout,
+                staffIsEmpty: staffIsEmpty,
+                loadMoreComments: loadMoreComments,
+                loadCharacters: loadCharacters,
+                loadStaff: loadStaff,
+                commentsList: infoController.commentsList.toList(
+                  growable: false,
+                ),
+                commentsIsLoading: commentsIsLoading,
+                onWriteReview: _openReviewEditor,
+                infoController: infoController,
+                episodeTabIndex: _episodeTabIndex,
+                hasPlugins: widget.pluginsController.pluginList.isNotEmpty,
+                characterList: infoController.characterList,
+                staffList: infoController.staffList,
+                relationList: infoController.relationList,
+                relationsIsLoading: infoController.relationsIsLoading,
+                relationsQueryTimeout: infoController.relationsQueryTimeout,
+                relationsHasLoaded: infoController.relationsHasLoaded,
+                loadRelations: loadRelations,
+                isLoading: showBangumiInfoSkeleton,
+              );
+            },
+          ),
+        ),
+        // Batch 128: 选集 moved beside 概览 in the tab strip —
+        // the floating button is back to just 开始观看.
+        // Batch 292: it is the immersive primary action —
+        // accent pill, labelled by watch history
+        // （继续播放 第N集 / 立即播放）; the tap flow
+        // (mini-player re-entry, source sheet) is unchanged.
+        floatingActionButton: Builder(
+          builder: (context) {
+            final record = latestOnlineHistory(
+              GStorage.histories.values,
+              infoController.bangumiItem.id,
+            );
+            final episode = record?.lastWatchEpisode ?? 0;
+            final label =
+                immersiveDetailAction(episode) ==
+                    ImmersiveHeroAction.resumeEpisode
+                ? S.f('继续播放 第{}集', [episode])
+                : S.t('立即播放');
+            return FloatingActionButton.extended(
+              tooltip: label,
+              onPressed: _startWatching,
+              backgroundColor: ImmersivePalette.accent,
+              foregroundColor: ImmersivePalette.onAccent,
+              label: Text(label),
+              icon: const Icon(AnikumoIcons.play_arrow_rounded),
+            );
+          },
+        ),
       ),
     );
   }
 }
 
+/// Batch 292: scheme-1 detail hero — the cover runs
+/// full-bleed (no blur) under a bottom gradient into
+/// the immersive background, with a top scrim so the
+/// toolbar stays legible over bright artwork. The
+/// info card (poster + meta + actions) overlays it.
 class _InfoHeaderBackground extends StatelessWidget {
-  const _InfoHeaderBackground({
-    required this.imageUrl,
-  });
-
-  static const double _downsample = 0.5;
-  static const double _blurSigma = 15.0;
-  static const double _opacity = 0.4;
-  static const double _edgeBleed = 32.0;
-  static const double _bottomFeatherHeight = 48.0;
+  const _InfoHeaderBackground({required this.imageUrl});
 
   final String imageUrl;
 
   @override
   Widget build(BuildContext context) {
     if (imageUrl.isEmpty) {
-      return const SizedBox.shrink();
+      return const ColoredBox(color: ImmersivePalette.background);
     }
-
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
@@ -581,81 +645,34 @@ class _InfoHeaderBackground extends StatelessWidget {
         if (width <= 0 || height <= 0) {
           return const SizedBox.shrink();
         }
-
-        final rasterWidth = width * _downsample;
-        final rasterHeight = (height + _edgeBleed) * _downsample;
-
-        final backgroundColor = Theme.of(context).scaffoldBackgroundColor;
-
-        return ClipRect(
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              ShaderMask(
-                shaderCallback: (bounds) {
-                  return const LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Colors.white,
-                      Colors.transparent,
-                    ],
-                    stops: [0.8, 1],
-                  ).createShader(bounds);
-                },
-                child: Align(
-                  alignment: Alignment.topCenter,
-                  child: RepaintBoundary(
-                    child: Transform.scale(
-                      scale: 1 / _downsample,
-                      alignment: Alignment.topCenter,
-                      filterQuality: FilterQuality.low,
-                      child: SizedBox(
-                        width: rasterWidth,
-                        height: rasterHeight,
-                        child: ImageFiltered(
-                          imageFilter: ImageFilter.blur(
-                            sigmaX: _blurSigma * _downsample,
-                            sigmaY: _blurSigma * _downsample,
-                          ),
-                          child: NetworkImgLayer(
-                            src: imageUrl,
-                            width: rasterWidth,
-                            height: rasterHeight,
-                            fadeInDuration: Duration.zero,
-                            fadeOutDuration: Duration.zero,
-                            filterQuality: FilterQuality.low,
-                            color: Colors.white.withValues(alpha: _opacity),
-                            colorBlendMode: BlendMode.modulate,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            RepaintBoundary(
+              child: NetworkImgLayer(
+                src: imageUrl,
+                width: width,
+                height: height,
+                fadeInDuration: Duration.zero,
+                fadeOutDuration: Duration.zero,
+              ),
+            ),
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Color(0x8C0B0B10),
+                    Color(0x000B0B10),
+                    Color(0x660B0B10),
+                    ImmersivePalette.background,
+                  ],
+                  stops: [0, 0.28, 0.72, 1],
                 ),
               ),
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                height: _bottomFeatherHeight,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        backgroundColor.withValues(alpha: 0),
-                        backgroundColor.withValues(alpha: 0.55),
-                        backgroundColor,
-                      ],
-                      stops: const [0, 0.72, 1],
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
+            ),
+          ],
         );
       },
     );

@@ -24,10 +24,7 @@ import 'package:anikumo/bean/widget/anikumo_icons.dart';
 import 'package:anikumo/services/i18n/app_strings.dart';
 
 class CollectPage extends StatefulWidget {
-  const CollectPage({
-    super.key,
-    required this.controller,
-  });
+  const CollectPage({super.key, required this.controller});
 
   final CollectController controller;
 
@@ -70,17 +67,16 @@ class _CollectPageState extends State<CollectPage> with AnikumoDialogOwner {
   }
 
   List<BangumiItem> get _selectedItems => [
-        for (final entry in collectController.collectibles)
-          if (_selectedIds.contains(entry.bangumiItem.id)) entry.bangumiItem,
-      ];
+    for (final entry in collectController.collectibles)
+      if (_selectedIds.contains(entry.bangumiItem.id)) entry.bangumiItem,
+  ];
 
   Future<void> _batchSetType(CollectType type) async {
     final items = _selectedItems;
     if (items.isEmpty || _batchBusy) return;
     setState(() => _batchBusy = true);
     try {
-      final changed =
-          await collectController.applyBatchType(items, type.value);
+      final changed = await collectController.applyBatchType(items, type.value);
       if (!mounted) return;
       AnikumoDialog.showToast(
         context: context,
@@ -91,10 +87,7 @@ class _CollectPageState extends State<CollectPage> with AnikumoDialogOwner {
       _exitSelection();
     } catch (_) {
       if (mounted) {
-        AnikumoDialog.showToast(
-          context: context,
-          message: S.t('批量修改失败，请稍后重试'),
-        );
+        AnikumoDialog.showToast(context: context, message: S.t('批量修改失败，请稍后重试'));
       }
     } finally {
       if (mounted) setState(() => _batchBusy = false);
@@ -137,10 +130,7 @@ class _CollectPageState extends State<CollectPage> with AnikumoDialogOwner {
       _exitSelection();
     } catch (_) {
       if (mounted) {
-        AnikumoDialog.showToast(
-          context: context,
-          message: S.t('批量移除失败，请稍后重试'),
-        );
+        AnikumoDialog.showToast(context: context, message: S.t('批量移除失败，请稍后重试'));
       }
     } finally {
       if (mounted) setState(() => _batchBusy = false);
@@ -159,32 +149,36 @@ class _CollectPageState extends State<CollectPage> with AnikumoDialogOwner {
             children: [
               Text(
                 S.f('已选 {} 项', [_selectedIds.length]),
-                style: theme.textTheme.titleSmall
-                    ?.copyWith(fontWeight: FontWeight.w700),
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
               ),
               const Spacer(),
               TextButton(
                 onPressed: _batchBusy
                     ? null
                     : () => setState(() {
-                          _selectedIds = BatchSelection.selectAll(
-                            collectController.collectibles
-                                .map((e) => e.bangumiItem.id),
-                          );
-                        }),
+                        _selectedIds = BatchSelection.selectAll(
+                          collectController.collectibles.map(
+                            (e) => e.bangumiItem.id,
+                          ),
+                        );
+                      }),
                 child: Text(S.t('全选')),
               ),
               MenuAnchor(
                 builder: (context, controller, _) => TextButton(
                   onPressed: _batchBusy || _selectedIds.isEmpty
                       ? null
-                      : () =>
-                          controller.isOpen ? controller.close() : controller.open(),
+                      : () => controller.isOpen
+                            ? controller.close()
+                            : controller.open(),
                   child: Text(S.t('改状态')),
                 ),
                 menuChildren: [
-                  for (final type
-                      in CollectType.values.where((t) => t.isCollected))
+                  for (final type in CollectType.values.where(
+                    (t) => t.isCollected,
+                  ))
                     MenuItemButton(
                       onPressed: () => _batchSetType(type),
                       child: Text(S.t(type.label)),
@@ -192,8 +186,9 @@ class _CollectPageState extends State<CollectPage> with AnikumoDialogOwner {
                 ],
               ),
               TextButton(
-                onPressed:
-                    _batchBusy || _selectedIds.isEmpty ? null : _batchRemove,
+                onPressed: _batchBusy || _selectedIds.isEmpty
+                    ? null
+                    : _batchRemove,
                 child: Text(
                   S.t('移除'),
                   style: TextStyle(color: theme.colorScheme.error),
@@ -215,19 +210,18 @@ class _CollectPageState extends State<CollectPage> with AnikumoDialogOwner {
     CollectSyncStep step, {
     required ValueChanged<String> onError,
     required void Function(String message, int current, int total) onProgress,
-  }) =>
-      switch (step) {
-        CollectSyncStep.webDav => collectController.syncCollectibles(
-            onError: onError,
-          ),
-        CollectSyncStep.bangumi => collectController.syncCollectiblesBangumi(
-            onError: onError,
-            onProgress: onProgress,
-          ),
-        CollectSyncStep.upload => collectController.uploadCollectiblesToWebDav(
-            onError: onError,
-          ),
-      };
+  }) => switch (step) {
+    CollectSyncStep.webDav => collectController.syncCollectibles(
+      onError: onError,
+    ),
+    CollectSyncStep.bangumi => collectController.syncCollectiblesBangumi(
+      onError: onError,
+      onProgress: onProgress,
+    ),
+    CollectSyncStep.upload => collectController.uploadCollectiblesToWebDav(
+      onError: onError,
+    ),
+  };
 
   @override
   void initState() {
@@ -260,8 +254,9 @@ class _CollectPageState extends State<CollectPage> with AnikumoDialogOwner {
     if (_syncDialogOpen || _pendingIds.isNotEmpty) return;
     final plan = CollectSyncPlan(
       webDavEnabled: GStorage.getSetting(SettingsKeys.webDavEnable),
-      webDavCollectiblesEnabled:
-          GStorage.getSetting(SettingsKeys.webDavEnableCollect),
+      webDavCollectiblesEnabled: GStorage.getSetting(
+        SettingsKeys.webDavEnableCollect,
+      ),
       bangumiEnabled: GStorage.getSetting(SettingsKeys.bangumiSyncEnable),
     );
     await dialogs.run((task) async {
@@ -274,10 +269,12 @@ class _CollectPageState extends State<CollectPage> with AnikumoDialogOwner {
           onSync: _syncStep,
         ),
       );
-      task.withContext((context) => context.pushNamed(switch (destination) {
-            CollectSyncDestination.webDavSettings => '/settings/webdav/',
-            CollectSyncDestination.bangumiSettings => '/settings/bangumi/',
-          }));
+      task.withContext(
+        (context) => context.pushNamed(switch (destination) {
+          CollectSyncDestination.webDavSettings => '/settings/webdav/',
+          CollectSyncDestination.bangumiSettings => '/settings/bangumi/',
+        }),
+      );
     }, errorMessage: S.t('同步未完成，请稍后重试'));
   }
 
@@ -333,15 +330,33 @@ class _CollectPageState extends State<CollectPage> with AnikumoDialogOwner {
                     children: [
                       Text(
                         S.t('追番'),
-                        style: theme.textTheme.headlineMedium
-                            ?.copyWith(fontWeight: FontWeight.w800),
+                        style: theme.textTheme.headlineMedium?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                       const Spacer(),
+                      IconButton(
+                        tooltip: S.t('刷新收藏进度'),
+                        icon: const Icon(Icons.refresh_rounded),
+                        onPressed: _batchBusy
+                            ? null
+                            : () async {
+                                setState(() => _batchBusy = true);
+                                try {
+                                  await collectController
+                                      .refreshEpisodeTotals();
+                                } finally {
+                                  if (mounted)
+                                    setState(() => _batchBusy = false);
+                                }
+                              },
+                      ),
                       Tooltip(
                         message: S.t('同步收藏'),
                         child: StateActionButton.tonal(
                           text: S.t('同步'),
-                          onPressed: _selectionMode ||
+                          onPressed:
+                              _selectionMode ||
                                   _syncDialogOpen ||
                                   _pendingIds.isNotEmpty
                               ? null
@@ -363,8 +378,7 @@ class _CollectPageState extends State<CollectPage> with AnikumoDialogOwner {
                   watchedById: watchedEpisodesById(
                     GStorage.histories.values.toList(),
                   ),
-                  showRating:
-                      GStorage.getSetting(SettingsKeys.showRating),
+                  showRating: GStorage.getSetting(SettingsKeys.showRating),
                   layout: _layout,
                   onLayoutChanged: _changeLayout,
                   selectionMode: _selectionMode,

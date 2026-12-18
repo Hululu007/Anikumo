@@ -6,8 +6,7 @@
 library;
 
 /// How many spreads [pageCount] pages make.
-int spreadCount(int pageCount) =>
-    pageCount <= 0 ? 0 : (pageCount + 1) ~/ 2;
+int spreadCount(int pageCount) => pageCount <= 0 ? 0 : (pageCount + 1) ~/ 2;
 
 /// The spread a real page belongs to.
 int spreadIndexOfPage(int page) => page ~/ 2;
@@ -29,4 +28,33 @@ List<int> spreadVisualPages(
   final second = first + 1;
   if (second >= pageCount) return [first];
   return rtl ? [second, first] : [first, second];
+}
+
+/// Double pages are opt-in and never affect continuous/webtoon mode.
+/// A wide portrait tablet also qualifies; a narrow portrait phone does not.
+bool mangaSpreadEnabled({
+  required bool enabled,
+  required bool continuous,
+  required double width,
+  required double height,
+}) =>
+    enabled &&
+    !continuous &&
+    width > 0 &&
+    height > 0 &&
+    (width > height || width >= 720);
+
+/// Returns null at a chapter boundary. An odd restored page is first
+/// normalized to its spread so advancing cannot skip a page pair.
+int? mangaTurnTarget(
+  int page,
+  int pageCount, {
+  required bool spread,
+  required bool forward,
+}) {
+  if (pageCount <= 0) return null;
+  final current = page.clamp(0, pageCount - 1);
+  final anchor = spread ? spreadFirstPage(spreadIndexOfPage(current)) : current;
+  final target = anchor + (forward ? 1 : -1) * (spread ? 2 : 1);
+  return target < 0 || target >= pageCount ? null : target;
 }

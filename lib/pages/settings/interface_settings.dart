@@ -6,6 +6,7 @@ import 'package:anikumo/bean/settings/settings_list.dart';
 import 'package:anikumo/modules/collect/collect_layout.dart';
 import 'package:anikumo/pages/settings/language_setting_tile.dart';
 import 'package:anikumo/services/i18n/app_strings.dart';
+import 'package:anikumo/services/platform/app_icon.dart';
 import 'package:anikumo/services/storage/storage.dart';
 import 'package:anikumo/utils/device.dart';
 import 'package:anikumo/bean/widget/anikumo_icons.dart';
@@ -25,6 +26,7 @@ class _InterfaceSettingsPageState extends State<InterfaceSettingsPage> {
   static const _exitBehaviorTitles = ['退出 Anikumo', '最小化至托盘', '每次都询问'];
   int _exitBehavior = GStorage.getSetting(SettingsKeys.exitBehavior)
       .clamp(0, _exitBehaviorTitles.length - 1);
+  String _appIconVariant = AppIcon.storedVariantId;
 
   static const Map<String, String> defaultPageMap = {
     '/tab/popular/': '推荐',
@@ -43,6 +45,13 @@ class _InterfaceSettingsPageState extends State<InterfaceSettingsPage> {
     _defaultCollectLayout = CollectLayout.fromValue(
       GStorage.getSetting(SettingsKeys.defaultCollectLayout),
     );
+    if (AppIcon.supported) {
+      AppIcon.currentVariantId().then((id) {
+        if (mounted && id != _appIconVariant) {
+          setState(() => _appIconVariant = id);
+        }
+      });
+    }
   }
 
   void updateDefaultPage(String page) {
@@ -114,6 +123,30 @@ class _InterfaceSettingsPageState extends State<InterfaceSettingsPage> {
               initialValue: showRating,
             ),
           ]),
+          // Batch 298 (#19): launcher icon variants
+          // (Android activity-alias; other platforms have
+          // no alternate-icon set and hide the entry).
+          if (AppIcon.supported)
+            SettingsSection(title: Text(S.t('应用图标')), tiles: [
+              SettingsDropdownTile<String>(
+                leading: AnikumoIcons.grid_view_rounded,
+                title: Text(S.t('桌面图标')),
+                description: Text(S.t('切换后桌面图标立即更新，已添加的快捷方式可能需要重新添加')),
+                value: _appIconVariant,
+                options: {
+                  for (final variant in kAppIconVariants)
+                    variant.id: S.t(variant.label),
+                },
+                fallbackLabel: S.t('紫夜'),
+                onChanged: (value) async {
+                  setState(() => _appIconVariant = value);
+                  final ok = await AppIcon.setVariant(value);
+                  AnikumoDialog.showToast(
+                    message: ok ? S.t('桌面图标已切换') : S.t('桌面图标切换失败，请重试'),
+                  );
+                },
+              ),
+            ]),
           if (isDesktop())
             SettingsSection(
               title: Text(S.t('窗口行为')),

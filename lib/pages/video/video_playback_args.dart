@@ -39,6 +39,12 @@ typedef ExternalReview = ({String author, String content, String date, double? r
 /// demand (see [OnlineVideoPlaybackArgs.externalReviews]).
 typedef ExternalReviewsLoader = Future<List<ExternalReview>> Function();
 
+/// Batch 294: per-episode resume offset (seconds) for an
+/// external offline session whose episodes each keep their
+/// own progress (the local-video playlist). Consulted when
+/// an episode switch arrives without an explicit offset.
+typedef ExternalOffsetResolver = int Function(int episode, int road);
+
 class OnlineVideoPlaybackArgs extends VideoPlaybackArgs {
   const OnlineVideoPlaybackArgs({
     required super.bangumiItem,
@@ -132,6 +138,9 @@ class OfflineVideoPlaybackArgs extends VideoPlaybackArgs {
     this.externalPlayback = false,
     this.localPathsByKey,
     this.externalReviews,
+    this.initialOffsetSeconds,
+    this.onProgress,
+    this.offsetForEpisode,
   });
 
   final String pluginName;
@@ -153,4 +162,17 @@ class OfflineVideoPlaybackArgs extends VideoPlaybackArgs {
   /// Batch 244: same contract as the online args' field —
   /// reviews for the 评论 tab of an external session.
   final ExternalReviewsLoader? externalReviews;
+
+  /// Batch 294: resume offset (seconds) for the starting
+  /// episode of an external offline session, mirroring the
+  /// online args' field. Null keeps the old behaviour
+  /// (anime history for anime downloads, 0 for external).
+  final int? initialOffsetSeconds;
+
+  /// Batch 294: progress sink for an external offline
+  /// session, same contract as the online args' field.
+  final ExternalPlaybackProgress? onProgress;
+
+  /// Batch 294: see [ExternalOffsetResolver].
+  final ExternalOffsetResolver? offsetForEpisode;
 }

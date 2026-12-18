@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:anikumo/services/i18n/app_language.dart';
 import 'package:anikumo/services/i18n/strings_en.dart';
+import 'package:anikumo/services/i18n/strings_zh_hans.dart';
 import 'package:anikumo/services/i18n/strings_ja.dart';
 import 'package:anikumo/services/i18n/strings_zh_hant.dart';
 
@@ -36,7 +37,7 @@ class S {
         'en' => kStringsEn,
         'ja' => kStringsJa,
         'zhHant' => kStringsZhHant,
-        _ => const <String, String>{},
+        _ => kStringsZhHans,
       };
 
   /// Translates a Chinese source string into the live

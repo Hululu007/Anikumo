@@ -1,25 +1,25 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:anikumo/services/anime/random_recommendation.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:anikumo/bean/widget/bangumi_mirror_error_widget.dart';
-import 'package:anikumo/bean/widget/editorial_kit.dart';
-import 'package:anikumo/bean/widget/fade_slide_in.dart';
 import 'package:anikumo/bean/widget/anikumo_menu.dart';
 import 'package:anikumo/modules/bangumi/bangumi_item.dart';
+import 'package:anikumo/pages/popular/immersive_home_widgets.dart';
 import 'package:anikumo/pages/popular/popular_controller.dart';
 import 'package:anikumo/bean/card/bangumi_card.dart';
 import 'package:anikumo/services/anime/anime_auto_update.dart';
+import 'package:anikumo/services/cross_zone/cross_zone_library.dart';
+import 'package:anikumo/services/privacy/app_lock.dart';
 import 'package:anikumo/services/ui/app_extras.dart';
 import 'package:anikumo/utils/constants.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
 import 'package:anikumo/services/logging/logger.dart';
-import 'package:anikumo/bean/appbar/drag_to_move_bar.dart' as dtb;
 import 'package:anikumo/bean/widget/anikumo_icons.dart';
-import 'package:anikumo/pages/discover/cross_zone_widgets.dart';
 import 'package:anikumo/services/i18n/app_strings.dart';
 import 'package:anikumo/services/storage/storage.dart';
 import 'package:anikumo/services/ui/home_sections.dart';
+import 'package:anikumo/services/ui/immersive_home.dart';
 
 /// Batch 147: the back-to-top affordance appears only after
 /// the feed has actually scrolled about a screenful — at the
@@ -28,10 +28,7 @@ import 'package:anikumo/services/ui/home_sections.dart';
 bool popularShowBackToTop(double offset) => offset > 500;
 
 class PopularPage extends StatefulWidget {
-  const PopularPage({
-    super.key,
-    required this.controller,
-  });
+  const PopularPage({super.key, required this.controller});
 
   final PopularController controller;
 
@@ -47,6 +44,11 @@ class _PopularPageState extends State<PopularPage> {
   /// listener (only setState on an actual flip).
   bool _showBackToTop = false;
 
+  /// Batch 290: cross-zone continue entries, loaded once
+  /// here so the immersive hero and the continue rail
+  /// share one read (the old rail loaded its own copy).
+  List<ContinueEntry> _continueEntries = const [];
+
   @override
   void initState() {
     super.initState();
@@ -60,6 +62,9 @@ class _PopularPageState extends State<PopularPage> {
     // Batch 233 （追番自动更新 pack): opening the anime
     // home kicks a throttled update check.
     AnimeAutoUpdate.maybeCheck();
+    CrossZoneLibrary.continueEntries().then((entries) {
+      if (mounted) setState(() => _continueEntries = entries);
+    });
   }
 
   @override
@@ -67,6 +72,69 @@ class _PopularPageState extends State<PopularPage> {
     scrollController.removeListener(scrollListener);
     scrollController.dispose();
     super.dispose();
+  }
+
+  Future<void> _randomRecommendation() async {
+    final collected = PrivacyGate.guestMode
+        ? <Never>[]
+        : GStorage.collectibles.values.toList();
+    final pool = RandomRecommendation.pool(collected, [
+      ...popularController.trendList,
+      ...popularController.bangumiList,
+    ]);
+    var picked = RandomRecommendation.pick(pool);
+    final selected = await showDialog<BangumiItem>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, update) {
+          final item = picked;
+          return AlertDialog(
+            title: Text(S.t('随机来一个')),
+            content: item == null
+                ? Text(S.t('推荐池为空，先收藏作品或加载热门'))
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(item.nameCn.isEmpty ? item.name : item.nameCn),
+                      if (item.summary.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          item.summary,
+                          maxLines: 5,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ],
+                  ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: Text(S.t('取消')),
+              ),
+              if (item != null) ...[
+                TextButton(
+                  onPressed: () => update(() {
+                    picked = RandomRecommendation.pick(
+                      pool,
+                      previousId: item.id,
+                    );
+                  }),
+                  child: Text(S.t('再随机一个')),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(dialogContext, item),
+                  child: Text(S.t('查看作品详情')),
+                ),
+              ],
+            ],
+          );
+        },
+      ),
+    );
+    if (selected != null && mounted) {
+      context.pushNamed('/info/', arguments: selected);
+    }
   }
 
   void scrollListener() {
@@ -81,8 +149,9 @@ class _PopularPageState extends State<PopularPage> {
     if (scrollController.position.pixels >=
             scrollController.position.maxScrollExtent - 200 &&
         !popularController.isLoadingMore) {
-      AnikumoLogger()
-          .i('PopularPageController: Fetching next recommendation batch');
+      AnikumoLogger().i(
+        'PopularPageController: Fetching next recommendation batch',
+      );
       if (popularController.currentTag != '') {
         popularController.queryBangumiByTag();
       } else {
@@ -91,41 +160,59 @@ class _PopularPageState extends State<PopularPage> {
     }
   }
 
+  /// Continue entries visible to the home: guest mode
+  /// hides the rail (Batch 275), and the hero must not
+  /// leak a continue title there either.
+  List<ContinueEntry> get _visibleContinue =>
+      PrivacyGate.guestMode ? const [] : _continueEntries;
+
   @override
   Widget build(BuildContext context) {
-    // Batch 289 (#23): the home sections render in the
-    // user's configured order/visibility; the default
-    // config reproduces the historical layout exactly
-    // (continue rail, hero, ranking, feed).
+    // Batch 289 (#23) + Batch 290: the configured
+    // section order/visibility maps onto the immersive
+    // layout — hero pinned to the top, the rest as
+    // horizontal rails in config order. The dark
+    // palette is scoped to this page's subtree.
     final sectionIds = visibleHomeSectionIds(
       GStorage.getSetting(SettingsKeys.homeSectionsJson),
     );
-    return Scaffold(
-      body: CustomScrollView(
-        scrollCacheExtent: const ScrollCacheExtent.pixels(600),
-        controller: scrollController,
-        slivers: [
-          buildEditorialTitleBar(),
-          SliverToBoxAdapter(
-            child: Observer(
-              builder: (_) => AnimatedOpacity(
-                opacity: popularController.isLoadingMore ? 1.0 : 0.0,
-                duration: const Duration(milliseconds: 300),
-                child: popularController.isLoadingMore
-                    ? const LinearProgressIndicator(minHeight: 4)
-                    : const SizedBox(height: 4),
+    return Theme(
+      data: immersiveHomeTheme(Theme.of(context)),
+      child: Scaffold(
+        backgroundColor: ImmersivePalette.background,
+        body: CustomScrollView(
+          scrollCacheExtent: const ScrollCacheExtent.pixels(600),
+          controller: scrollController,
+          slivers: [
+            SliverToBoxAdapter(
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: _randomRecommendation,
+                  icon: const Icon(Icons.shuffle_rounded),
+                  label: Text(S.t('随机来一个')),
+                ),
               ),
             ),
-          ),
-          SliverPadding(
-              padding: const EdgeInsets.fromLTRB(
-                  StyleString.cardSpace, 0, StyleString.cardSpace, 0),
-              sliver: Observer(builder: (_) {
+            SliverToBoxAdapter(
+              child: Observer(
+                builder: (_) => AnimatedOpacity(
+                  opacity: popularController.isLoadingMore ? 1.0 : 0.0,
+                  duration: const Duration(milliseconds: 300),
+                  child: popularController.isLoadingMore
+                      ? const LinearProgressIndicator(minHeight: 4)
+                      : const SizedBox(height: 4),
+                ),
+              ),
+            ),
+            Observer(
+              builder: (_) {
                 if (popularController.isTimeOut) {
                   return SliverMainAxisGroup(
                     slivers: [
-                      // The continue rail is local data;
-                      // it survives a feed timeout.
+                      // The continue data is local; the hero
+                      // and rail survive a feed timeout.
+                      if (immersiveHeroShown(sectionIds)) _heroSliver(const []),
                       if (sectionIds.contains(kHomeSectionContinue))
                         _continueRailSliver(),
                       SliverToBoxAdapter(
@@ -156,31 +243,48 @@ class _PopularPageState extends State<PopularPage> {
                 final list = _filtered(raw);
                 return SliverMainAxisGroup(
                   slivers: [
-                    for (final id in sectionIds)
+                    if (immersiveHeroShown(sectionIds))
+                      _heroSliver(list)
+                    else
+                      // Hero hidden by config: the tag
+                      // switcher still needs a home.
+                      SliverToBoxAdapter(child: _tagBar()),
+                    for (final id in immersiveRailOrder(sectionIds))
                       switch (id) {
                         kHomeSectionContinue => _continueRailSliver(),
-                        kHomeSectionHero => _heroSliver(list),
                         kHomeSectionRanking => _rankingSliver(list),
                         _ => _feedSliver(raw, list),
                       },
                   ],
                 );
-              })),
-        ],
-      ),
-      // Batch 147: shrunk away (and untappable) until the feed
-      // has scrolled — see popularShowBackToTop.
-      floatingActionButton: AnimatedScale(
-        scale: _showBackToTop ? 1 : 0,
-        duration: const Duration(milliseconds: 160),
-        curve: Curves.easeOut,
-        child: IgnorePointer(
-          ignoring: !_showBackToTop,
-          child: FloatingActionButton(
-            onPressed: () => scrollController.animateTo(0,
+              },
+            ),
+            // Clear the floating capsule nav (the shell
+            // inflates MediaQuery's bottom padding by the
+            // capsule inset in portrait).
+            SliverToBoxAdapter(
+              child: SizedBox(
+                height: MediaQuery.paddingOf(context).bottom + 24,
+              ),
+            ),
+          ],
+        ),
+        // Batch 147: shrunk away (and untappable) until the feed
+        // has scrolled — see popularShowBackToTop.
+        floatingActionButton: AnimatedScale(
+          scale: _showBackToTop ? 1 : 0,
+          duration: const Duration(milliseconds: 160),
+          curve: Curves.easeOut,
+          child: IgnorePointer(
+            ignoring: !_showBackToTop,
+            child: FloatingActionButton(
+              onPressed: () => scrollController.animateTo(
+                0,
                 duration: const Duration(milliseconds: 350),
-                curve: Curves.easeOut),
-            child: const Icon(AnikumoIcons.arrow_upward),
+                curve: Curves.easeOut,
+              ),
+              child: const Icon(AnikumoIcons.arrow_upward),
+            ),
           ),
         ),
       ),
@@ -203,99 +307,107 @@ class _PopularPageState extends State<PopularPage> {
     ];
   }
 
-  /// Batch 275 (#45): mixed continue rail across all
-  /// four zones (renders nothing when empty). Batch
-  /// 289 (#23): a home section like the others — the
-  /// surrounding SliverPadding now supplies the
-  /// horizontal inset it used to carry itself.
-  Widget _continueRailSliver() {
-    return const SliverToBoxAdapter(child: CrossZoneContinueRail());
-  }
-
-  /// Batch 44/70: the main visual — the whole Top 5,
-  /// freely swipeable with wrap-around in both
-  /// directions. Batch 289 (#23): its own home section.
+  /// Batch 290: the immersive hero. Source order per
+  /// spec: first continue entry, else the trending
+  /// (or tag) list's first title. Renders nothing
+  /// while both are empty (first load / timeout with
+  /// no local progress).
   Widget _heroSliver(List<BangumiItem> list) {
+    final entries = _visibleContinue;
+    if (entries.isNotEmpty) {
+      final entry = entries.first;
+      final action = immersiveHeroAction(entry.zone);
+      return SliverToBoxAdapter(
+        child: ImmersiveHero(
+          title: entry.title,
+          coverUrl: entry.coverUrl,
+          kicker: S.t('继续观看'),
+          meta: entry.subtitle,
+          actionLabel: switch (action) {
+            ImmersiveHeroAction.resumeEpisode =>
+              entry.episode != null && entry.episode! > 0
+                  ? S.f('继续播放 第{}集', [entry.episode])
+                  : S.t('继续播放'),
+            ImmersiveHeroAction.read => S.t('继续阅读'),
+            _ => S.t('继续播放'),
+          },
+          onPrimary: () => entry.open(context),
+          collectItem: entry.bangumiItem,
+          topTrailing: _tagChip(),
+        ),
+      );
+    }
     if (list.isEmpty) {
       return const SliverToBoxAdapter(child: SizedBox.shrink());
     }
+    final item = list.first;
     final isTrend = popularController.currentTag == '';
-    final top = list.take(5).toList();
+    final metaParts = <String>[
+      if (item.airDate.isNotEmpty) item.airDate,
+      if (item.ratingScore > 0) item.ratingScore.toStringAsFixed(1),
+    ];
     return SliverToBoxAdapter(
-      child: EditorialHeroCarousel(
-        items: top,
-        kickerFor: (rank) => isTrend
-            ? S.f('今日主视觉 · TOP {}', [rank + 1])
-            : S.f('标签精选 · TOP {}', [rank + 1]),
-        onTap: (item) => context.pushNamed(
-          '/info/',
-          arguments: item,
-        ),
+      child: ImmersiveHero(
+        title: immersiveItemTitle(item),
+        coverUrl: item.images['large'] ?? '',
+        fallbackCoverUrl: item.images['common'],
+        kicker: isTrend
+            ? S.f('今日主视觉 · TOP {}', [1])
+            : S.f('标签精选 · TOP {}', [1]),
+        meta: metaParts.join(' · '),
+        actionLabel: S.t('立即播放'),
+        onPrimary: () => context.pushNamed('/info/', arguments: item),
+        collectItem: item,
+        topTrailing: _tagChip(),
       ),
     );
   }
 
-  /// Batch 44: the Top-5 rank strip under the hero.
-  /// Batch 289 (#23): its own home section.
+  /// Batch 290: mixed continue rail across all four
+  /// zones as 16:9 cards (renders nothing when empty
+  /// or in guest mode).
+  Widget _continueRailSliver() {
+    return SliverToBoxAdapter(
+      child: ImmersiveContinueRail(entries: _visibleContinue),
+    );
+  }
+
+  /// Batch 290: the Top-5 rank rail with oversized
+  /// outlined numerals (was a vertical row list).
   Widget _rankingSliver(List<BangumiItem> list) {
     if (list.isEmpty) {
       return const SliverToBoxAdapter(child: SizedBox.shrink());
     }
     final isTrend = popularController.currentTag == '';
-    final top = list.take(5).toList();
     return SliverToBoxAdapter(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          EditorialSectionHeader(
-            index: '01',
-            label: 'RANKING',
-            title: isTrend ? S.t('本日榜单') : S.t('标签人气榜'),
-            subtitle: isTrend ? S.t('大家正在追的五部') : S.t('这个标签里最热的五部'),
-          ),
-          for (var i = 0; i < top.length; i++)
-            // Batch 123: the Top-5 rows cascade in with a 3D
-            // perspective flip (the Hero cover flight below is
-            // unaffected — it starts on tap, after the entrance).
-            RankEntrance3D(
-              index: i,
-              child: EditorialRankRow(
-                rank: i + 1,
-                item: top[i],
-                showDivider: i != top.length - 1,
-                // Batch 115: rank rows fly their cover into the
-                // detail page like every other cover entry; the
-                // grid below disables its own hero for these five
-                // so each tag stays unique on this page.
-                enableHero: true,
-                onTap: () => context.pushNamed(
-                  '/info/',
-                  arguments: top[i],
-                ),
-              ),
-            ),
-        ],
+      child: ImmersiveRankingRail(
+        items: list.take(5).toList(),
+        title: isTrend ? S.t('本日榜单') : S.t('标签人气榜'),
+        subtitle: isTrend ? S.t('大家正在追的五部') : S.t('这个标签里最热的五部'),
       ),
     );
   }
 
-  /// The full feed grid with its section header. Batch
-  /// 289 (#23): its own home section. The header stays
-  /// suppressed while the list is empty, exactly as
-  /// when it rode inside the old spotlight sliver.
+  /// Batch 290: the feed section opens with a 2:3
+  /// poster rail, then the full grid continues below
+  /// so browsing and load-more keep their existing
+  /// home. The header stays suppressed while the
+  /// list is empty.
   Widget _feedSliver(List<BangumiItem> rawList, List<BangumiItem> list) {
     final isTrend = popularController.currentTag == '';
     return SliverMainAxisGroup(
       slivers: [
-        if (list.isNotEmpty)
+        if (list.isNotEmpty) ...[
           SliverToBoxAdapter(
-            child: EditorialSectionHeader(
-              index: '02',
-              label: isTrend ? 'TRENDING' : 'TAG FEED',
+            child: ImmersiveSectionHeader(
               title: isTrend ? S.t('热门番组') : popularController.currentTag,
               subtitle: S.t('继续向下，慢慢挑'),
             ),
           ),
+          SliverToBoxAdapter(
+            child: ImmersivePosterRail(items: list.take(12).toList()),
+          ),
+        ],
         contentGrid(rawList),
       ],
     );
@@ -303,12 +415,6 @@ class _PopularPageState extends State<PopularPage> {
 
   Widget contentGrid(List<BangumiItem> rawList) {
     final bangumiList = _filtered(rawList);
-    // Batch 115: the spotlight rank rows above carry the hero
-    // for the top five; the same items reappear in this grid and
-    // must not duplicate the hero tag.
-    final heroTakenIds = <int>{
-      for (final item in bangumiList.take(5)) item.id,
-    };
     int crossCount = 3;
     if (MediaQuery.sizeOf(context).width > LayoutBreakpoint.compact['width']!) {
       crossCount = 5;
@@ -328,99 +434,108 @@ class _PopularPageState extends State<PopularPage> {
           crossAxisCount: crossCount,
           mainAxisExtent:
               MediaQuery.of(context).size.width / crossCount / 0.65 +
-                  MediaQuery.textScalerOf(context).scale(32.0),
+              MediaQuery.textScalerOf(context).scale(32.0),
         ),
-        delegate: SliverChildBuilderDelegate(
-          (BuildContext context, int index) {
-            return bangumiList.isNotEmpty
-                ? BangumiCardV(
-                    bangumiItem: bangumiList[index],
-                    enableHero:
-                        !heroTakenIds.contains(bangumiList[index].id),
-                  )
-                : null;
-          },
-          childCount: bangumiList.isNotEmpty ? bangumiList.length : 10,
-        ),
+        delegate: SliverChildBuilderDelegate((BuildContext context, int index) {
+          return bangumiList.isNotEmpty
+              ? BangumiCardV(
+                  bangumiItem: bangumiList[index],
+                  // Batch 290: the rails carry no Hero,
+                  // so grid covers own the flight tag.
+                  enableHero: true,
+                )
+              : null;
+        }, childCount: bangumiList.isNotEmpty ? bangumiList.length : 10),
       ),
     );
   }
 
-  /// Batch 44: the old collapsing SliverAppBar is gone (the
-  /// shell masthead carries search/history/exit now). What
-  /// remains in-page is the tag switch — the same menu with
-  /// the same items and behavior, set as a large editorial
-  /// title.
-  Widget buildEditorialTitleBar() {
-    final theme = Theme.of(context);
-    return SliverToBoxAdapter(
-      child: dtb.DragToMoveArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 14, 12, 4),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                S.t('POPULAR · 今日推荐'),
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: Theme.of(context).colorScheme.outline,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 2.4,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Observer(
-                builder: (_) {
-                  final bool isTrend = popularController.currentTag == '';
-                  return AnikumoMenuButton(
-                    animated: true,
-                    style: const MenuStyle(
-                      maximumSize: WidgetStatePropertyAll(Size(240, 350)),
-                    ),
-                    menuChildren: [
-                      for (final tag in ['', ...defaultAnimeTags])
-                        AnikumoMenuItem(
-                          label: tag.isEmpty ? S.t('热门番组') : tag,
-                          selected: tag == popularController.currentTag,
-                          onPressed: () => _selectTag(tag),
-                        ),
-                    ],
-                    builder: (context, toggle) => InkWell(
-                      borderRadius: BorderRadius.circular(8),
-                      onTap: toggle,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            isTrend
-                                ? S.t('热门番组')
-                                : popularController.currentTag,
-                            style: theme.textTheme.headlineMedium!
-                                .copyWith(fontWeight: FontWeight.w800),
-                          ),
-                          const SizedBox(width: 4),
-                          Icon(
-                            AnikumoIcons.keyboard_arrow_down,
-                            size: 26,
-                            color: theme.iconTheme.color,
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ],
+  /// Batch 290: the tag switch (same menu, items and
+  /// behavior as the old editorial title bar) as a
+  /// glass chip overlaid on the hero.
+  Widget _tagChip() {
+    return Observer(
+      builder: (_) {
+        final bool isTrend = popularController.currentTag == '';
+        return AnikumoMenuButton(
+          animated: true,
+          style: const MenuStyle(
+            maximumSize: WidgetStatePropertyAll(Size(240, 350)),
           ),
-        ),
+          menuChildren: [
+            for (final tag in ['', ...defaultAnimeTags])
+              AnikumoMenuItem(
+                label: tag.isEmpty ? S.t('热门番组') : tag,
+                selected: tag == popularController.currentTag,
+                onPressed: () => _selectTag(tag),
+              ),
+          ],
+          builder: (context, toggle) => InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: toggle,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+              decoration: BoxDecoration(
+                color: const Color(0x59000000),
+                border: Border.all(color: const Color(0x2EFFFFFF)),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    isTrend ? S.t('热门番组') : popularController.currentTag,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(width: 2),
+                  const Icon(
+                    AnikumoIcons.keyboard_arrow_down,
+                    size: 16,
+                    color: Colors.white,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  /// Tag switcher row used only when the hero section
+  /// is hidden by the user's section config.
+  Widget _tagBar() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 2),
+      child: Row(
+        children: [
+          Text(
+            S.t('POPULAR · 今日推荐'),
+            style: const TextStyle(
+              color: ImmersivePalette.muted,
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 2.4,
+            ),
+          ),
+          const Spacer(),
+          _tagChip(),
+        ],
       ),
     );
   }
 
   Future<void> _selectTag(String selected) async {
     if (!mounted || selected == popularController.currentTag) return;
-    scrollController.animateTo(0,
-        duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+    scrollController.animateTo(
+      0,
+      duration: const Duration(milliseconds: 250),
+      curve: Curves.easeOut,
+    );
     popularController.setCurrentTag(selected);
     if (selected.isEmpty) {
       popularController.clearBangumiList();

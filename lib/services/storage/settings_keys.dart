@@ -180,16 +180,6 @@ class SettingsKeys {
     group: SettingGroup.danmaku,
   );
 
-  /// Batch 163: the built-in danmaku service switch. On
-  /// by default; off means danmaku comes only from the
-  /// credentials above （弹弹Play). Nothing about the
-  /// service itself is shown anywhere in the app.
-  static const danmakuBuiltinEnabled = SettingKey<bool>(
-    'danmakuBuiltinEnabled',
-    true,
-    group: SettingGroup.danmaku,
-  );
-
   /// Batch 182: danmaku the user sent to the video, kept
   /// locally (the danmaku providers have no send API, so a
   /// sent item used to vanish after its on-screen echo).
@@ -2092,6 +2082,14 @@ class SettingsKeys {
     group: SettingGroup.sync,
   );
 
+  /// Batch 297 (#25): pre-sync zone payload snapshots
+  /// for rollback ([{zone, at, reason, payload}]).
+  static const syncRollbackJson = SettingKey<String>(
+    'syncRollbackJson',
+    '',
+    group: SettingGroup.sync,
+  );
+
   /// Batch 275 (#46): app lock via device biometrics /
   /// PIN at cold start and after 5 minutes backgrounded.
   static const appLockEnabled = SettingKey<bool>(
@@ -2277,6 +2275,16 @@ class SettingsKeys {
     '',
     group: SettingGroup.collect,
   );
+
+  /// Batch 294 (#1): local video library (JSON object:
+  /// imported file paths, remembered scan folders, and
+  /// per-path playback progress). See
+  /// services/local_media/local_video_library.dart.
+  static const localVideoLibraryJson = SettingKey<String>(
+    'localVideoLibraryJson',
+    '',
+    group: SettingGroup.download,
+  );
   static const brightnessVolumeGesture = SettingKey<bool>(
     _SettingBoxKey.brightnessVolumeGesture,
     true,
@@ -2313,7 +2321,101 @@ class SettingsKeys {
     group: SettingGroup.player,
   );
 
+  static const rememberWorkSpeed = SettingKey<bool>(
+    'rememberWorkSpeed',
+    true,
+    group: SettingGroup.player,
+  );
+  static const notificationQuietEnabled = SettingKey<bool>(
+    'notificationQuietEnabled',
+    false,
+    group: SettingGroup.misc,
+  );
+  static const notificationQuietStart = SettingKey<int>(
+    'notificationQuietStart',
+    1320,
+    group: SettingGroup.misc,
+  );
+  static const notificationQuietEnd = SettingKey<int>(
+    'notificationQuietEnd',
+    480,
+    group: SettingGroup.misc,
+  );
+  static const novelSourceOriginsJson = SettingKey<String>(
+    'novelSourceOriginsJson',
+    '',
+    group: SettingGroup.misc,
+  );
+  static const expiredSyncTokensJson = SettingKey<String>(
+    'expiredSyncTokensJson',
+    '',
+    group: SettingGroup.sync,
+  );
+
+  // B296: local reading preferences and data.
+  static const mangaDoublePage = SettingKey<bool>(
+    'mangaDoublePage',
+    false,
+    group: SettingGroup.misc,
+  );
+  static const novelHighlightsJson = SettingKey<String>(
+    'novelHighlightsJson',
+    '',
+    group: SettingGroup.misc,
+  );
+  static const novelPurificationRulesJson = SettingKey<String>(
+    'novelPurificationRulesJson',
+    '',
+    group: SettingGroup.misc,
+  );
+  static const novelImportedFontsJson = SettingKey<String>(
+    'novelImportedFontsJson',
+    '',
+    group: SettingGroup.misc,
+  );
+  static const novelFontFamily = SettingKey<String>(
+    'novelFontFamily',
+    '',
+    group: SettingGroup.misc,
+  );
+
+  // B299 (#23): voice enhancement (dialogue clarity)
+  // toggle, applied as part of the mpv `af` chain.
+  static const voiceEnhanceEnabled = SettingKey<bool>(
+    'voiceEnhanceEnabled',
+    false,
+    group: SettingGroup.player,
+  );
+
+  // B298: floating subtitle window + launcher icon variant.
+  static const subtitleOverlayEnabled = SettingKey<bool>(
+    'subtitleOverlayEnabled',
+    false,
+    group: SettingGroup.player,
+  );
+  static const appIconVariant = SettingKey<String>(
+    'appIconVariant',
+    'default',
+    group: SettingGroup.interface,
+  );
+
   static final List<SettingKey<Object?>> all = [
+    voiceEnhanceEnabled,
+    subtitleOverlayEnabled,
+    appIconVariant,
+    mangaDoublePage,
+    novelHighlightsJson,
+    novelPurificationRulesJson,
+    novelImportedFontsJson,
+    novelFontFamily,
+
+    rememberWorkSpeed,
+    notificationQuietEnabled,
+    notificationQuietStart,
+    notificationQuietEnd,
+    novelSourceOriginsJson,
+    expiredSyncTokensJson,
+
     hAenable,
     hardwareDecoder,
     searchEnhanceEnable,
@@ -2468,6 +2570,8 @@ class SettingsKeys {
     novelLineHeight,
     novelParagraphSpacing,
     homeSectionsJson,
+    localVideoLibraryJson,
+    syncRollbackJson,
   ];
 
   static List<SettingKey<Object?>> byGroup(SettingGroup group) {

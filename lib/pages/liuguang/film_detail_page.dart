@@ -4,6 +4,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:liuguang_core/liuguang_core.dart';
+import 'package:anikumo/pages/discover/work_qr_dialog.dart';
 import 'package:anikumo/bean/dialog/dialog.dart';
 import 'package:anikumo/bean/widget/anikumo_icons.dart';
 import 'package:anikumo/bean/widget/editorial_kit.dart';
@@ -24,6 +25,7 @@ import 'package:anikumo/services/liuguang/film_features.dart';
 import 'package:anikumo/services/tmdb/tmdb_catalog.dart';
 import 'package:anikumo/services/i18n/app_strings.dart';
 import 'package:anikumo/services/i18n/film_vocab_i18n.dart';
+import 'package:anikumo/services/ui/immersive_home.dart';
 
 /// Batch 205: 详情 — header with blurred poster backdrop,
 /// meta / genres / cast, synopsis, favorite toggle (engine
@@ -257,7 +259,7 @@ class _FilmDetailPageState extends State<FilmDetailPage>
   /// (0 for Bangumi characters and pre-id cache entries);
   /// an id makes the row entry open the person page.
   List<({String name, String sub, String? imageUrl, int personId})>
-      get _castMembers {
+  get _castMembers {
     final bgm = _bgm;
     if (bgm != null && bgm.characters.isNotEmpty) {
       return [
@@ -438,10 +440,9 @@ class _FilmDetailPageState extends State<FilmDetailPage>
       if (!mounted) return;
       final fastest = sorted.first;
       setState(() {
-        _detailBase = reorderDetailLines(
-          detail,
-          [for (final r in sorted) r.$1],
-        );
+        _detailBase = reorderDetailLines(detail, [
+          for (final r in sorted) r.$1,
+        ]);
         // Batch 281: the pin still wins over the fresh
         // speed order.
         _detail = FilmLineFavorites.applyPinToDetail(
@@ -481,17 +482,15 @@ class _FilmDetailPageState extends State<FilmDetailPage>
   Future<void> _toggleLinePin(Season season) async {
     final key = FilmLineFavorites.lineKeyOfSeason(season);
     final current = _linePin;
-    final isCurrent = current != null &&
+    final isCurrent =
+        current != null &&
         current.sourceId == widget.item.sourceId &&
         current.lineKey == key;
     if (isCurrent) {
       await FilmLineFavorites.clearPin(widget.item.id);
       _applyLinePin(null, keepKey: key);
     } else {
-      final pin = FilmLinePin(
-        sourceId: widget.item.sourceId,
-        lineKey: key,
-      );
+      final pin = FilmLinePin(sourceId: widget.item.sourceId, lineKey: key);
       await FilmLineFavorites.savePin(widget.item.id, pin);
       _applyLinePin(pin, keepKey: key);
     }
@@ -507,8 +506,7 @@ class _FilmDetailPageState extends State<FilmDetailPage>
     );
     var index = 0;
     for (var i = 0; i < reordered.seasons.length; i++) {
-      if (FilmLineFavorites.lineKeyOfSeason(reordered.seasons[i]) ==
-          keepKey) {
+      if (FilmLineFavorites.lineKeyOfSeason(reordered.seasons[i]) == keepKey) {
         index = i;
         break;
       }
@@ -578,12 +576,8 @@ class _FilmDetailPageState extends State<FilmDetailPage>
       context: context,
       message: ok
           ? (current
-                ? S.f('已从 TMDB {}移除', [
-                    favorite ? S.t('收藏') : S.t('想看'),
-                  ])
-                : S.f('已同步到 TMDB {}', [
-                    favorite ? S.t('收藏') : S.t('想看'),
-                  ]))
+                ? S.f('已从 TMDB {}移除', [favorite ? S.t('收藏') : S.t('想看')])
+                : S.f('已同步到 TMDB {}', [favorite ? S.t('收藏') : S.t('想看')]))
           : S.t('同步到 TMDB 失败，请稍后重试'),
     );
   }
@@ -638,8 +632,9 @@ class _FilmDetailPageState extends State<FilmDetailPage>
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
             child: Text(
               S.t('相似推荐'),
-              style: theme.textTheme.titleMedium
-                  ?.copyWith(fontWeight: FontWeight.w700),
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
           SizedBox(
@@ -652,10 +647,8 @@ class _FilmDetailPageState extends State<FilmDetailPage>
               itemBuilder: (context, index) {
                 final entry = _similar[index];
                 return GestureDetector(
-                  onTap: () => context.pushNamed(
-                    '/film/search',
-                    arguments: entry.title,
-                  ),
+                  onTap: () =>
+                      context.pushNamed('/film/search', arguments: entry.title),
                   child: SizedBox(
                     width: 104,
                     child: Column(
@@ -667,8 +660,7 @@ class _FilmDetailPageState extends State<FilmDetailPage>
                               ? Container(
                                   width: 104,
                                   height: 146,
-                                  color:
-                                      theme.colorScheme.surfaceContainerHigh,
+                                  color: theme.colorScheme.surfaceContainerHigh,
                                   child: Icon(
                                     AnikumoIcons.movie_rounded,
                                     color: theme.colorScheme.outline,
@@ -682,8 +674,8 @@ class _FilmDetailPageState extends State<FilmDetailPage>
                                   errorWidget: (_, __, ___) => Container(
                                     width: 104,
                                     height: 146,
-                                    color: theme
-                                        .colorScheme.surfaceContainerHigh,
+                                    color:
+                                        theme.colorScheme.surfaceContainerHigh,
                                   ),
                                 ),
                         ),
@@ -692,14 +684,14 @@ class _FilmDetailPageState extends State<FilmDetailPage>
                           entry.title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall
-                              ?.copyWith(fontWeight: FontWeight.w600),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                         Text(
                           [
                             if (entry.year.isNotEmpty) entry.year,
-                            if (entry.score > 0)
-                              entry.score.toStringAsFixed(1),
+                            if (entry.score > 0) entry.score.toStringAsFixed(1),
                           ].join(' · '),
                           style: theme.textTheme.labelSmall?.copyWith(
                             color: theme.colorScheme.outline,
@@ -922,10 +914,9 @@ class _FilmDetailPageState extends State<FilmDetailPage>
                                   content: Text(
                                     added == picks.length
                                         ? S.f('已加入下载：{} 集', [picks.length])
-                                        : S.f(
-                                            '已加入下载：{} 集（其余已在下载列表中或没有地址）',
-                                            [added],
-                                          ),
+                                        : S.f('已加入下载：{} 集（其余已在下载列表中或没有地址）', [
+                                            added,
+                                          ]),
                                   ),
                                 ),
                               );
@@ -1011,60 +1002,75 @@ class _FilmDetailPageState extends State<FilmDetailPage>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: CustomScrollView(
-        slivers: [
-          SliverAppBar(
-            expandedHeight: 218,
-            pinned: true,
-            title: Text(
-              _item.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            flexibleSpace: FlexibleSpaceBar(background: _header(context)),
-          ),
-          SliverToBoxAdapter(child: _info(context)),
-          if (_loading)
-            const SliverFillRemaining(
-              hasScrollBody: false,
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else if (_detail == null)
-            SliverFillRemaining(
-              hasScrollBody: false,
-              child: FilmEmptyState(
-                icon: AnikumoIcons.movie_rounded,
-                title: S.t('详情'),
-                message: _error ?? S.t('没有取到详情。'),
-                actionLabel: S.t('重试'),
-                onAction: () {
-                  setState(() => _loading = true);
-                  _load();
-                },
+    // Batch 292: scheme-1 palette alignment only
+    // (dark base + warm accent); layout unchanged.
+    return Theme(
+      data: immersiveHomeTheme(Theme.of(context)),
+      child: Scaffold(
+        backgroundColor: ImmersivePalette.background,
+        body: CustomScrollView(
+          slivers: [
+            SliverAppBar(
+              expandedHeight: 218,
+              pinned: true,
+              title: Text(
+                _item.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
-            )
-          else
-            SliverToBoxAdapter(child: _lines(context)),
-          // Batch 247: 猜你喜欢 — ranked by shared tags.
-          if (_recommendations.isNotEmpty)
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: 24),
-                child: FilmRail(
-                  title: S.t('猜你喜欢'),
-                  items: _recommendations,
-                  onTapItem: (item) =>
-                      context.pushNamed('/film/detail', arguments: item),
+              flexibleSpace: FlexibleSpaceBar(background: _header(context)),
+              actions: [
+                // Batch 297 (#24): share QR code.
+                IconButton(
+                  tooltip: S.t('生成二维码'),
+                  icon: const Icon(AnikumoIcons.share_outlined),
+                  onPressed: () =>
+                      showWorkQrCode(context, title: _item.title),
+                ),
+              ],
+            ),
+            SliverToBoxAdapter(child: _info(context)),
+            if (_loading)
+              const SliverFillRemaining(
+                hasScrollBody: false,
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (_detail == null)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: FilmEmptyState(
+                  icon: AnikumoIcons.movie_rounded,
+                  title: S.t('详情'),
+                  message: _error ?? S.t('没有取到详情。'),
+                  actionLabel: S.t('重试'),
+                  onAction: () {
+                    setState(() => _loading = true);
+                    _load();
+                  },
+                ),
+              )
+            else
+              SliverToBoxAdapter(child: _lines(context)),
+            // Batch 247: 猜你喜欢 — ranked by shared tags.
+            if (_recommendations.isNotEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 24),
+                  child: FilmRail(
+                    title: S.t('猜你喜欢'),
+                    items: _recommendations,
+                    onTapItem: (item) =>
+                        context.pushNamed('/film/detail', arguments: item),
+                  ),
                 ),
               ),
-            ),
-          // Batch 272 (#34): 相似推荐 — TMDB's similarity
-          // graph. Entries are metadata only, so a tap
-          // searches the title across the film sources.
-          if (_similar.isNotEmpty)
-            SliverToBoxAdapter(child: _similarRail(context)),
-        ],
+            // Batch 272 (#34): 相似推荐 — TMDB's similarity
+            // graph. Entries are metadata only, so a tap
+            // searches the title across the film sources.
+            if (_similar.isNotEmpty)
+              SliverToBoxAdapter(child: _similarRail(context)),
+          ],
+        ),
       ),
     );
   }
@@ -1528,9 +1534,8 @@ class _FilmDetailPageState extends State<FilmDetailPage>
     return ep == null ? '' : S.f('· 第{}集', [ep + 1]);
   }
 
-  String _lineTabLabel(Season season) => season.title.isEmpty
-      ? S.f('线路{}', [season.seasonNumber])
-      : season.title;
+  String _lineTabLabel(Season season) =>
+      season.title.isEmpty ? S.f('线路{}', [season.seasonNumber]) : season.title;
 
   /// Batch 281: the 收藏线路 row under the line tabs —
   /// names the line currently in view and toggles its
@@ -1541,7 +1546,8 @@ class _FilmDetailPageState extends State<FilmDetailPage>
     final index = (_tabs?.index ?? 0).clamp(0, seasons.length - 1);
     final season = seasons[index];
     final key = FilmLineFavorites.lineKeyOfSeason(season);
-    final pinned = _linePin != null &&
+    final pinned =
+        _linePin != null &&
         _linePin!.sourceId == widget.item.sourceId &&
         _linePin!.lineKey == key;
     return Padding(

@@ -96,6 +96,7 @@ Future<String> downloadUpdateFile({
   required String url,
   required String filePath,
   required String expectedHash,
+  int expectedSize = 0,
   required CancelToken cancelToken,
   required ProgressCallback onReceiveProgress,
 }) async {
@@ -138,6 +139,13 @@ Future<String> downloadUpdateFile({
       },
     );
     checkCancelled();
+    // Batch 298 (#11): size first — a truncated download
+    // fails fast with the same integrity error instead
+    // of hashing a short file.
+    if (expectedSize > 0 && await partial.length() != expectedSize) {
+      throw UpdateIntegrityException(
+          'size $expectedSize', 'size ${await partial.length()}');
+    }
     final downloadedHash = await calculateFileHash(partial);
     checkCancelled();
     if (downloadedHash != hash) {

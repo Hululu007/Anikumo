@@ -369,9 +369,13 @@ abstract class _PlayerPlaybackController with Store {
       }
       // Batch 273 (#52): the chain keeps the baseline
       // tempo filter and adds the saved equalizer.
+      // Batch 299 (#23): plus voice enhancement when on.
       await pp.setProperty(
         "af",
-        buildMpvAudioFilterChain(AudioEqSettings.load()),
+        buildMpvAudioFilterChain(
+          AudioEqSettings.load(),
+          voiceEnhance: VoiceEnhance.load(),
+        ),
       );
       if (!isCurrentPlayer(player)) {
         return await _discardIfNotCurrent(candidate);

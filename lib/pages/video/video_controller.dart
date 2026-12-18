@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter_modular/flutter_modular.dart';
+import 'package:media_kit/media_kit.dart' show SubtitleTrack;
 import 'package:anikumo/modules/roads/road_module.dart';
 import 'package:anikumo/pages/video/video_playback_args.dart';
 import 'package:anikumo/plugins/plugins.dart';
@@ -29,6 +30,8 @@ import 'package:anikumo/utils/episode_url.dart';
 import 'package:anikumo/utils/http_headers.dart';
 import 'package:anikumo/utils/media.dart';
 import 'package:anikumo/utils/async_session.dart';
+import 'package:anikumo/services/local_media/local_video_library.dart'
+    show findSiblingSubtitleOnDisk;
 import 'package:anikumo/services/platform/display_mode_service.dart';
 import 'package:anikumo/pages/video/video_fullscreen_controller.dart';
 import 'package:anikumo/services/i18n/app_strings.dart';
@@ -139,6 +142,10 @@ abstract class _VideoPageController with Store implements Disposable {
 
   ExternalPlaybackProgress? _externalProgressSink;
 
+  /// Batch 294: per-episode resume offsets for an external
+  /// offline playlist (local videos), when provided.
+  ExternalOffsetResolver? _externalOffsetResolver;
+
   /// Batch 244: the external session's reviews loader for
   /// the 评论 tab (null for anime sessions and for external
   /// sessions that lend none).
@@ -223,6 +230,8 @@ abstract class _VideoPageController with Store implements Disposable {
           externalPlayback: args.externalPlayback,
           localPathsByKey: args.localPathsByKey,
           externalReviews: args.externalReviews,
+          onProgress: args.onProgress,
+          offsetForEpisode: args.offsetForEpisode,
         );
     }
   }
@@ -237,12 +246,16 @@ abstract class _VideoPageController with Store implements Disposable {
     bool externalPlayback = false,
     Map<String, String>? localPathsByKey,
     ExternalReviewsLoader? externalReviews,
+    ExternalPlaybackProgress? onProgress,
+    ExternalOffsetResolver? offsetForEpisode,
   }) {
     this.bangumiItem = bangumiItem;
     _offlinePluginName = pluginName;
     isExternalPlayback = externalPlayback;
     _externalLocalPaths = localPathsByKey;
     externalReviewsLoader = externalReviews;
+    _externalProgressSink = onProgress;
+    _externalOffsetResolver = offsetForEpisode;
     title =
         bangumiItem.nameCn.isNotEmpty ? bangumiItem.nameCn : bangumiItem.name;
     isOfflineMode = true;
@@ -621,8 +634,19 @@ abstract class _VideoPageController with Store implements Disposable {
       return;
     }
     _finishLoading();
-    final resolvedOffset =
-        offset > 0 ? offset : _savedHistoryOffset();
+    // Batch 294: an external offline playlist (local
+    // videos) resumes each file at its own saved position;
+    // anime downloads keep the history lookup below.
+    final externalOffset = isExternalPlayback
+        ? (_externalOffsetResolver?.call(
+                resolvedEpisode.listIndex,
+                resolvedEpisode.roadIndex,
+              ) ??
+              0)
+        : 0;
+    final resolvedOffset = offset > 0
+        ? offset
+        : (externalOffset > 0 ? externalOffset : _savedHistoryOffset());
 
     AnikumoLogger().i(
         'VideoPageController: offline episode changed to ${resolvedEpisode.historyEpisodeNumber} (index: ${selection.episode}), path: $localPath');
@@ -651,8 +675,31 @@ abstract class _VideoPageController with Store implements Disposable {
     if (session.isActive && initialized) {
       playingEpisode = selection;
       unawaited(_loadPlaybackDanmaku(playerController, params, session));
+      if (isExternalPlayback && _externalLocalPaths != null) {
+        unawaited(_mountSiblingSubtitle(playerController, localPath));
+      }
     } else if (session.isActive) {
       _playbackSessions.cancel();
+    }
+  }
+
+  /// Batch 294: a local file's same-name external subtitle
+  /// (movie.srt / movie.zh.ass beside the video) loads
+  /// automatically, through the same URI-track path the
+  /// subtitle sheet's file picker uses. Best-effort: no
+  /// match or a load failure leaves playback untouched.
+  Future<void> _mountSiblingSubtitle(
+    PlayerController playerController,
+    String localPath,
+  ) async {
+    try {
+      final subtitlePath = await findSiblingSubtitleOnDisk(localPath);
+      if (subtitlePath == null) return;
+      final player = playerController.playback.mediaPlayer;
+      if (player == null) return;
+      await player.setSubtitleTrack(SubtitleTrack.uri(subtitlePath));
+    } catch (e) {
+      AnikumoLogger().w('LocalVideo: sibling subtitle load failed', error: e);
     }
   }
 

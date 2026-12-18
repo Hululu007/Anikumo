@@ -16,7 +16,9 @@ import 'package:anikumo/utils/device.dart';
 import 'package:anikumo/utils/theme.dart';
 import 'package:anikumo/bean/widget/anikumo_icons.dart';
 import 'package:anikumo/bean/widget/zone_switcher.dart';
+import 'package:anikumo/bean/theme/signature.dart';
 import 'package:anikumo/services/ui/home_sections.dart';
+import 'package:anikumo/services/ui/theme_color_choice.dart';
 
 class ThemeSettingsPage extends StatefulWidget {
   const ThemeSettingsPage({super.key});
@@ -78,7 +80,7 @@ class _ThemeSettingsPageState extends State<ThemeSettingsPage> {
         useMaterial3: true,
         fontFamily: themeProvider.currentFontFamily,
         brightness: Brightness.dark,
-        colorSchemeSeed: Colors.green,
+        colorSchemeSeed: Signature.primary,
         progressIndicatorTheme: progressIndicatorTheme2024,
         sliderTheme: sliderTheme2024,
         pageTransitionsTheme: pageTransitionsTheme2024);
@@ -88,7 +90,7 @@ class _ThemeSettingsPageState extends State<ThemeSettingsPage> {
           useMaterial3: true,
           fontFamily: themeProvider.currentFontFamily,
           brightness: Brightness.light,
-          colorSchemeSeed: Colors.green,
+          colorSchemeSeed: Signature.primary,
           progressIndicatorTheme: progressIndicatorTheme2024,
           sliderTheme: sliderTheme2024,
           pageTransitionsTheme: pageTransitionsTheme2024),
@@ -299,14 +301,112 @@ class _ThemeSettingsPageState extends State<ThemeSettingsPage> {
   }
 
   void updateOledEnhance() {
-    dynamic color;
     oledEnhance = GStorage.getSetting(SettingsKeys.oledEnhance);
-    if (defaultThemeColor == 'default') {
-      color = Colors.green;
-    } else {
-      color = Color(int.parse(defaultThemeColor, radix: 16));
-    }
+    final color =
+        parseThemeColorSetting(defaultThemeColor?.toString()) ??
+            Signature.primary;
     setTheme(color);
+  }
+
+  /// Batch 297 (#18): custom accent picker — RGB
+  /// sliders plus a hex field, live preview, applied
+  /// as the global seed color on confirm. The
+  /// immersive home palette is scoped and untouched.
+  Future<void> _showCustomColorPicker() async {
+    var picked = parseThemeColorSetting(defaultThemeColor?.toString()) ??
+        Signature.primary;
+    final hexController = TextEditingController(text: hexColorInput(picked));
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          void update(Color color) {
+            picked = color;
+            hexController.text = hexColorInput(color);
+            setDialogState(() {});
+          }
+
+          Widget slider(String label, int value, ValueChanged<int> onChanged) {
+            return Row(
+              children: [
+                SizedBox(width: 18, child: Text(label)),
+                Expanded(
+                  child: Slider(
+                    value: value.toDouble(),
+                    min: 0,
+                    max: 255,
+                    divisions: 255,
+                    onChanged: (v) => onChanged(v.round()),
+                  ),
+                ),
+                SizedBox(width: 36, child: Text('$value')),
+              ],
+            );
+          }
+
+          final argb = picked.toARGB32();
+          final r = (argb >> 16) & 0xFF;
+          final g = (argb >> 8) & 0xFF;
+          final b = argb & 0xFF;
+          return AlertDialog(
+            title: Text(S.t('自定义主题色')),
+            content: SizedBox(
+              width: 320,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: picked,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  slider('R', r,
+                      (v) => update(Color.fromARGB(255, v, g, b))),
+                  slider('G', g,
+                      (v) => update(Color.fromARGB(255, r, v, b))),
+                  slider('B', b,
+                      (v) => update(Color.fromARGB(255, r, g, v))),
+                  TextField(
+                    controller: hexController,
+                    decoration: InputDecoration(
+                      labelText: S.t('十六进制颜色'),
+                      hintText: '#6C5CE7',
+                      border: const OutlineInputBorder(),
+                    ),
+                    onSubmitted: (text) {
+                      final parsed = parseHexColorInput(text);
+                      if (parsed != null) update(parsed);
+                    },
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: Text(S.t('取消')),
+              ),
+              FilledButton(
+                onPressed: () {
+                  final parsed = parseHexColorInput(hexController.text);
+                  if (parsed != null) picked = parsed;
+                  Navigator.of(dialogContext).pop(true);
+                },
+                child: Text(S.t('应用')),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    hexController.dispose();
+    if (confirmed == true && mounted) {
+      setTheme(picked);
+      setState(() {});
+    }
   }
 
   @override
@@ -402,10 +502,46 @@ class _ThemeSettingsPageState extends State<ThemeSettingsPage> {
                                   ),
                                 );
                               },
-                            )
+                            ),
+                            // Batch 297 (#18): custom accent
+                            // color beyond the presets.
+                            GestureDetector(
+                              onTap: () async {
+                                AnikumoDialog.dismiss();
+                                await _showCustomColorPicker();
+                              },
+                              child: Column(
+                                children: [
+                                  PaletteCard(
+                                    color: parseThemeColorSetting(
+                                          defaultThemeColor?.toString(),
+                                        ) ??
+                                        Signature.primary,
+                                    selected: isCustomThemeColor(
+                                      defaultThemeColor?.toString(),
+                                      [
+                                        for (final e in colorThemes)
+                                          e['color'] as Color,
+                                      ],
+                                    ),
+                                  ),
+                                  Text(S.t('自定义')),
+                                ],
+                              ),
+                            ),
                           ],
                         );
                       }),
+                      actions: [
+                        TextButton(
+                          onPressed: () {
+                            resetTheme();
+                            AnikumoDialog.dismiss();
+                            setState(() {});
+                          },
+                          child: Text(S.t('恢复默认')),
+                        ),
+                      ],
                     );
                   });
                 },
@@ -431,12 +567,9 @@ class _ThemeSettingsPageState extends State<ThemeSettingsPage> {
                   await GStorage.putSetting(
                       SettingsKeys.useSystemFont, useSystemFont);
                   themeProvider.setFontFamily(useSystemFont);
-                  dynamic color;
-                  if (defaultThemeColor == 'default') {
-                    color = Colors.green;
-                  } else {
-                    color = Color(int.parse(defaultThemeColor, radix: 16));
-                  }
+                  final color =
+                      parseThemeColorSetting(defaultThemeColor?.toString()) ??
+                          Signature.primary;
                   setTheme(color);
                   setState(() {});
                 },

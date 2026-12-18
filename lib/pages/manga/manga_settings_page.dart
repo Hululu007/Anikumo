@@ -1,3 +1,4 @@
+import 'package:anikumo/services/storage/safe_settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
@@ -66,7 +67,8 @@ class MangaSettingsIndex extends StatelessWidget {
           if (showHeader)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
-              child: Text(S.t('设置'),
+              child: Text(
+                S.t('设置'),
                 style: theme.textTheme.titleLarge?.copyWith(
                   fontWeight: FontWeight.w800,
                 ),
@@ -259,7 +261,8 @@ class _EngineSettingsPageState extends State<_EngineSettingsPage> {
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-          child: Text(S.t('切换后重新进入漫画区生效；源的设置、登录状态与 Cookie 两个引擎共用，不会丢失。'),
+          child: Text(
+            S.t('切换后重新进入漫画区生效；源的设置、登录状态与 Cookie 两个引擎共用，不会丢失。'),
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
@@ -335,6 +338,15 @@ class _ReadingSettingsPageState extends State<_ReadingSettingsPage> {
     return _SettingsScaffold(
       title: '阅读',
       children: [
+        _SwitchRow(
+          title: '漫画双页模式',
+          subtitle: '宽屏或横屏并排显示两页，条漫不受影响',
+          value: readSettingOrDefault(SettingsKeys.mangaDoublePage),
+          onChanged: (value) async {
+            await GStorage.putSetting(SettingsKeys.mangaDoublePage, value);
+            if (mounted) setState(() {});
+          },
+        ),
         _SelectRow<String>(
           title: '阅读模式',
           valueLabel: MangaReaderModes.labels[mode] ?? mode,
@@ -424,8 +436,9 @@ class _ReadingSettingsPageState extends State<_ReadingSettingsPage> {
           ListTile(
             title: Text(S.t('自动滚动速度')),
             subtitle: Text(
-              S.f('{} 像素/秒（条漫模式）',
-                  [GStorage.getSetting(SettingsKeys.mangaAutoScrollSpeed)]),
+              S.f('{} 像素/秒（条漫模式）', [
+                GStorage.getSetting(SettingsKeys.mangaAutoScrollSpeed),
+              ]),
             ),
           ),
           Slider(
@@ -452,8 +465,9 @@ class _ReadingSettingsPageState extends State<_ReadingSettingsPage> {
         ListTile(
           title: Text(S.t('界面自动隐藏')),
           subtitle: Text(
-            S.f('{} 秒无操作后隐藏（漫画 / 小说阅读器共用）',
-                [readerChromeHideSeconds().toStringAsFixed(1)]),
+            S.f('{} 秒无操作后隐藏（漫画 / 小说阅读器共用）', [
+              readerChromeHideSeconds().toStringAsFixed(1),
+            ]),
           ),
         ),
         Slider(
@@ -581,8 +595,7 @@ class _DataSettingsPageState extends State<_DataSettingsPage> {
     AnikumoDialog.showToast(
       message: result == null
           ? S.t('导入失败：文本不是有效的书架导出')
-          : S.f('已导入 {} 本收藏、{} 条进度',
-              [result.favorites, result.progress]),
+          : S.f('已导入 {} 本收藏、{} 条进度', [result.favorites, result.progress]),
     );
   }
 
@@ -711,15 +724,19 @@ class _AboutSettingsPage extends StatelessWidget {
         ListTile(
           title: Text(S.t('界面与设置结构')),
           subtitle: Text(
-            S.t('参考开源项目（GPL-3.0）的四页签导航、首页卡片流与'
-                '分类设置结构；本实现为独立编写，未使用其代码。'),
+            S.t(
+              '参考开源项目（GPL-3.0）的四页签导航、首页卡片流与'
+              '分类设置结构；本实现为独立编写，未使用其代码。',
+            ),
           ),
         ),
         ListTile(
           title: Text(S.t('内容说明')),
           subtitle: Text(
-            S.t('章节来自各汉化组与上传者，版权归原作者与出版社所有；'
-                '官方授权作品在源站多为外链，可能无法在应用内阅读。'),
+            S.t(
+              '章节来自各汉化组与上传者，版权归原作者与出版社所有；'
+              '官方授权作品在源站多为外链，可能无法在应用内阅读。',
+            ),
           ),
         ),
       ],

@@ -1,3 +1,6 @@
+import 'novel_fonts_page.dart';
+import 'novel_highlights_page.dart';
+import 'novel_purification_page.dart';
 import 'dart:async';
 import 'dart:ui' as ui;
 
@@ -259,8 +262,9 @@ class _NovelHomeTabState extends State<NovelHomeTab> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Text(
-              S.f('当前源 {}',
-                  [sources.isEmpty ? '—' : NovelSources.active().name]),
+              S.f('当前源 {}', [
+                sources.isEmpty ? '—' : NovelSources.active().name,
+              ]),
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.outline,
               ),
@@ -352,7 +356,7 @@ class _NovelHomeTabState extends State<NovelHomeTab> {
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
               child: Text(
                 S.f('已隐藏 {} 个失效书源（在「书源」页可清理或等待自动恢复）', [
-                  sources.where((s) => NovelSources.isDead(s.id)).length
+                  sources.where((s) => NovelSources.isDead(s.id)).length,
                 ]),
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.outline,
@@ -372,8 +376,10 @@ class _NovelHomeTabState extends State<NovelHomeTab> {
                 title: S.t('还没有书源'),
                 actions: [
                   Text(
-                    S.t('到下方「书源」页签，用你自己的 URL 链接导入后，'
-                        '这里就会有书看了'),
+                    S.t(
+                      '到下方「书源」页签，用你自己的 URL 链接导入后，'
+                      '这里就会有书看了',
+                    ),
                     textAlign: TextAlign.center,
                   ),
                 ],
@@ -825,8 +831,10 @@ class _NovelFavoritesTabState extends State<NovelFavoritesTab> {
   }
 
   Future<void> _deleteHistory(NovelProgress entry) async {
-    if (!await _confirm(S.t('删除这条记录？'),
-        S.f('将移除《{}》的阅读进度，此操作无法撤销。', [entry.item.title]))) {
+    if (!await _confirm(
+      S.t('删除这条记录？'),
+      S.f('将移除《{}》的阅读进度，此操作无法撤销。', [entry.item.title]),
+    )) {
       return;
     }
     await NovelLibraryStore.removeProgress(entry.item.storageKey);
@@ -836,8 +844,10 @@ class _NovelFavoritesTabState extends State<NovelFavoritesTab> {
   }
 
   Future<void> _clearHistory(int count) async {
-    if (!await _confirm(S.t('清空全部阅读历史？'),
-        S.f('将删除全部 {} 条小说阅读记录，此操作无法撤销。', [count]))) {
+    if (!await _confirm(
+      S.t('清空全部阅读历史？'),
+      S.f('将删除全部 {} 条小说阅读记录，此操作无法撤销。', [count]),
+    )) {
       return;
     }
     await NovelLibraryStore.clearProgress();
@@ -952,6 +962,28 @@ class _NovelSettingsTabState extends State<NovelSettingsTab> {
           const LanguageSettingTile(),
           NovelSectionHeader(title: S.t('阅读设置')),
           ListTile(
+            title: Text(S.t('小说正文字体')),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const NovelFontsPage()),
+            ),
+          ),
+          ListTile(
+            title: Text(S.t('小说净化规则')),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const NovelPurificationPage(),
+              ),
+            ),
+          ),
+          ListTile(
+            title: Text(S.t('划线摘抄')),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const NovelHighlightsPage(),
+              ),
+            ),
+          ),
+          ListTile(
             title: Text(S.t('正文字号')),
             subtitle: Text('${fontSize.toStringAsFixed(0)} px'),
           ),
@@ -971,28 +1003,27 @@ class _NovelSettingsTabState extends State<NovelSettingsTab> {
           // dragging a slider pins the override.
           Builder(
             builder: (context) {
-              final lineHeightOverride =
-                  GStorage.getSetting(SettingsKeys.novelLineHeight);
-              final spacingOverride =
-                  GStorage.getSetting(SettingsKeys.novelParagraphSpacing);
+              final lineHeightOverride = GStorage.getSetting(
+                SettingsKeys.novelLineHeight,
+              );
+              final spacingOverride = GStorage.getSetting(
+                SettingsKeys.novelParagraphSpacing,
+              );
               final presetLineHeight =
                   (NovelFeatures.isInstalled(NovelFeatures.readerThemesId)
-                          ? NovelReaderTheme.byId(
-                              GStorage.getSetting(
-                                SettingsKeys.novelReaderTheme,
-                              ),
-                            )?.lineHeight
-                          : null) ??
-                      1.75;
+                      ? NovelReaderTheme.byId(
+                          GStorage.getSetting(SettingsKeys.novelReaderTheme),
+                        )?.lineHeight
+                      : null) ??
+                  1.75;
               final lineHeight = effectiveNovelLineHeight(
                 override: lineHeightOverride,
                 preset: presetLineHeight,
               );
-              final spacing =
-                  effectiveNovelParagraphSpacing(spacingOverride);
+              final spacing = effectiveNovelParagraphSpacing(spacingOverride);
               final anyCustom =
                   novelLineHeightIsCustom(lineHeightOverride) ||
-                      novelParagraphSpacingIsCustom(spacingOverride);
+                  novelParagraphSpacingIsCustom(spacingOverride);
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -1059,8 +1090,9 @@ class _NovelSettingsTabState extends State<NovelSettingsTab> {
           ListTile(
             title: Text(S.t('界面自动隐藏')),
             subtitle: Text(
-              S.f('{} 秒无操作后隐藏（漫画 / 小说阅读器共用）',
-                  [readerChromeHideSeconds().toStringAsFixed(1)]),
+              S.f('{} 秒无操作后隐藏（漫画 / 小说阅读器共用）', [
+                readerChromeHideSeconds().toStringAsFixed(1),
+              ]),
             ),
           ),
           Slider(
@@ -1153,12 +1185,14 @@ class _NovelSettingsTabState extends State<NovelSettingsTab> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Text(
-              S.t('按书源规则运行：CSS 选择器、'
-                  'JSONPath、##替换、<js> 脚本与 java 桥（getElements/ajax/post/'
-                  'md5/base64 等）均已支持。标记为 webView 的图片章节会在阅读器里'
-                  '以网页模式打开（站点自己的页面出图）。暂不支持：XPath 规则、'
-                  '需要登录的源、GBK 编码页面。'
-                  '这类源会明确报错，不会假装加载。'),
+              S.t(
+                '按书源规则运行：CSS 选择器、'
+                'JSONPath、##替换、<js> 脚本与 java 桥（getElements/ajax/post/'
+                'md5/base64 等）均已支持。标记为 webView 的图片章节会在阅读器里'
+                '以网页模式打开（站点自己的页面出图）。暂不支持：XPath 规则、'
+                '需要登录的源、GBK 编码页面。'
+                '这类源会明确报错，不会假装加载。',
+              ),
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.outline,
                 height: 1.5,

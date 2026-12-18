@@ -7,6 +7,7 @@ import 'package:anikumo/modules/collect/collect_type.dart';
 import 'package:anikumo/request/apis/bangumi_api.dart';
 import 'package:anikumo/request/core/dio_factory.dart';
 import 'package:anikumo/services/i18n/app_strings.dart';
+import 'token_expiry.dart';
 import 'package:anikumo/services/logging/logger.dart';
 import 'package:anikumo/services/storage/storage.dart';
 import 'package:anikumo/services/sync/anilist_list_sync.dart';
@@ -75,7 +76,10 @@ class AnilistSyncService extends ChangeNotifier {
     return S.t('AniList 操作失败，请稍后重试');
   }
 
-  Future<void> ping() => _operations.run(_connectConfiguredToken);
+  Future<void> ping() => _operations.run(() async {
+    await _connectConfiguredToken();
+    if (connected) await TokenExpiry.reconnected('AniList');
+  });
 
   Future<void> _connectConfiguredToken() async {
     final token = _configuredToken;
@@ -120,6 +124,7 @@ class AnilistSyncService extends ChangeNotifier {
       try {
         final viewer = await _fetchViewer(token);
         await GStorage.putSetting(SettingsKeys.anilistAccessToken, token);
+        await TokenExpiry.reconnected('AniList');
         _verifiedToken = token;
         _username = viewer.$2;
         _userId = viewer.$1;
@@ -190,6 +195,19 @@ class AnilistSyncService extends ChangeNotifier {
       }
       final errors = data['errors'];
       if (errors is List && errors.isNotEmpty) {
+        for (final error in errors) {
+          if (error is Map) {
+            final rawStatus =
+                error['status'] ??
+                (error['extensions'] is Map
+                    ? error['extensions']['status']
+                    : null);
+            final status = rawStatus is num
+                ? rawStatus.toInt()
+                : int.tryParse('$rawStatus');
+            await TokenExpiry.report('AniList', token, status);
+          }
+        }
         final first = errors.first;
         final message = first is Map
             ? (first['message']?.toString() ?? '')
@@ -201,10 +219,9 @@ class AnilistSyncService extends ChangeNotifier {
       return data;
     } on DioException catch (e) {
       final code = e.response?.statusCode;
-      if (code == 401) {
-        throw const AnilistApiException(
-          'AniList 令牌无效或已过期，请重新获取后粘贴',
-        );
+      await TokenExpiry.report('AniList', token, code);
+      if (code == 401 || code == 403) {
+        throw const AnilistApiException('AniList 令牌无效或已过期，请重新获取后粘贴');
       }
       if (code == 429) {
         throw const AnilistApiException('AniList 请求过于频繁，请稍后重试');
@@ -259,13 +276,8 @@ class AnilistSyncService extends ChangeNotifier {
       var processed = 0;
       for (final entry in entries) {
         processed++;
-        onProgress?.call(
-          S.t('正在匹配条目'),
-          processed,
-          entries.length,
-        );
-        if (anilistStatusToLocalType(entry.status) ==
-            CollectType.none.value) {
+        onProgress?.call(S.t('正在匹配条目'), processed, entries.length);
+        if (anilistStatusToLocalType(entry.status) == CollectType.none.value) {
           continue;
         }
         final match = await _matchBangumi(entry);
@@ -276,8 +288,7 @@ class AnilistSyncService extends ChangeNotifier {
       }
 
       final localTypes = {
-        for (final c in GStorage.collectibles.values)
-          c.bangumiItem.id: c.type,
+        for (final c in GStorage.collectibles.values) c.bangumiItem.id: c.type,
       };
       final actions = planAnilistImport(
         entries: entries,
@@ -317,8 +328,7 @@ class AnilistSyncService extends ChangeNotifier {
       final unmatched = entries
           .where(
             (e) =>
-                anilistStatusToLocalType(e.status) !=
-                    CollectType.none.value &&
+                anilistStatusToLocalType(e.status) != CollectType.none.value &&
                 !bangumiIdByMediaId.containsKey(e.mediaId),
           )
           .length;
@@ -330,10 +340,9 @@ class AnilistSyncService extends ChangeNotifier {
         ]),
       );
       if (truncated) {
-        summary.write(S.f('；清单超过 {} 条，本次只处理前 {} 条', [
-          importEntryCap,
-          importEntryCap,
-        ]));
+        summary.write(
+          S.f('；清单超过 {} 条，本次只处理前 {} 条', [importEntryCap, importEntryCap]),
+        );
       }
       if (matched == 0 && entries.isNotEmpty) {
         summary.write(S.t('（标题与 Bangumi 条目对不上时不会导入）'));
@@ -382,8 +391,7 @@ class AnilistSyncService extends ChangeNotifier {
         return S.t('还没有可导出的条目：先从 AniList 导入一次，导出只会同步导入过的条目');
       }
       final localTypes = {
-        for (final c in GStorage.collectibles.values)
-          c.bangumiItem.id: c.type,
+        for (final c in GStorage.collectibles.values) c.bangumiItem.id: c.type,
       };
       final pushes = planAnilistExport(
         links: links,

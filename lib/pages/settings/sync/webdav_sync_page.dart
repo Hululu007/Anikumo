@@ -10,6 +10,7 @@ import 'package:anikumo/services/i18n/app_strings.dart';
 import 'package:anikumo/services/logging/logger.dart';
 import 'package:anikumo/services/storage/storage.dart';
 import 'package:anikumo/services/sync/webdav.dart';
+import 'package:anikumo/services/sync/sync_rollback.dart';
 import 'package:anikumo/services/sync/zone_sync.dart';
 import 'package:anikumo/services/sync/danmaku_shield_sync_service.dart';
 import 'package:anikumo/bean/widget/anikumo_icons.dart';
@@ -100,6 +101,50 @@ class _WebDavSyncPageState extends State<WebDavSyncPage> {
         };
         if (mounted) setState(() {});
       });
+
+  String _snapshotStamp(int atMs) {
+    final time = DateTime.fromMillisecondsSinceEpoch(atMs);
+    String pad(int v) => v.toString().padLeft(2, '0');
+    return '${time.year}-${pad(time.month)}-${pad(time.day)} '
+        '${pad(time.hour)}:${pad(time.minute)}';
+  }
+
+  String _snapshotReasonLabel(String reason) => switch (reason) {
+        SyncSnapshotReason.beforeRollback => S.t('回滚前自动保存'),
+        SyncSnapshotReason.beforeConflictApply => S.t('采用服务器数据前'),
+        _ => S.t('同步前自动保存'),
+      };
+
+  /// Batch 297 (#25): one-tap rollback to a pre-sync
+  /// snapshot (current data is snapshotted first).
+  Future<void> _rollback(SyncSnapshot snapshot, String label) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(S.f('回滚{}', [label])),
+        content: Text(
+          S.f('将{}恢复到 {} 的版本。当前数据会先自动保存，可再回滚回来；下次同步会把回滚后的数据上传。',
+              [label, _snapshotStamp(snapshot.atMs)]),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(S.t('取消')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(S.t('回滚')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _run(() async {
+      await SyncRollbackStore.rollback(snapshot);
+      _message = S.f('{}已回滚，下次同步将上传', [label]);
+      if (mounted) setState(() {});
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -230,6 +275,47 @@ class _WebDavSyncPageState extends State<WebDavSyncPage> {
                     if (mounted) setState(() {});
                   },
                 ),
+              ],
+            ),
+            // Batch 297 (#25): pre-sync snapshots and
+            // one-tap rollback per zone.
+            SettingsSection(
+              title: Text(S.t('同步版本回滚')),
+              margin: EdgeInsets.zero,
+              tiles: [
+                if (SyncRollbackStore.load().isEmpty)
+                  SettingsTile(
+                    leading: AnikumoIcons.restore_rounded,
+                    title: Text(S.t('暂无可回滚版本')),
+                    description: Text(
+                      S.t('每次分区同步前会自动保存本机版本，之后可在这里回滚'),
+                    ),
+                  )
+                else
+                  for (final (zone, label) in [
+                    ('manga', S.t('漫画区')),
+                    ('novel', S.t('小说区')),
+                    ('film', S.t('影视区')),
+                  ])
+                    for (final snapshot in SyncRollbackStore.forZone(zone))
+                      SettingsTile(
+                        leading: AnikumoIcons.restore_rounded,
+                        title: Text(
+                          S.f('{} · {}', [
+                            label,
+                            _snapshotStamp(snapshot.atMs),
+                          ]),
+                        ),
+                        description: Text(
+                          _snapshotReasonLabel(snapshot.reason),
+                        ),
+                        trailing: TextButton(
+                          onPressed:
+                              _busy ? null : () => _rollback(snapshot, label),
+                          child: Text(S.t('回滚')),
+                        ),
+                        enabled: !_busy,
+                      ),
               ],
             ),
             // Batch 282 (#24): timed auto sync of the

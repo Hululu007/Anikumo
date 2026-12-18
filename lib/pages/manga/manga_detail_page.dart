@@ -1,3 +1,4 @@
+import 'package:anikumo/pages/discover/work_qr_dialog.dart';
 import 'package:anikumo/services/i18n/app_strings.dart';
 import 'package:anikumo/services/novel/novel_api.dart';
 import 'package:anikumo/pages/novel/novel_widgets.dart';
@@ -34,6 +35,7 @@ import 'package:anikumo/services/manga/manga_api.dart';
 import 'package:anikumo/utils/constants.dart';
 import 'package:anikumo/utils/error_message.dart';
 import 'package:anikumo/bean/widget/anikumo_icons.dart';
+import 'package:anikumo/services/ui/immersive_home.dart';
 
 typedef MangaReaderArgs = ({
   MangaItem manga,
@@ -105,12 +107,8 @@ class _MangaDetailPageState extends State<MangaDetailPage> {
   void initState() {
     super.initState();
     _current = widget.manga;
-    _isFavorite = MangaLibraryStore.isFavorite(
-      _current.source,
-      _current.id,
-    );
-    _progress =
-        MangaLibraryStore.loadProgressMap()[_current.storageKey];
+    _isFavorite = MangaLibraryStore.isFavorite(_current.source, _current.id);
+    _progress = MangaLibraryStore.loadProgressMap()[_current.storageKey];
     _rating = MangaExtrasStore.loadRatings()[_current.storageKey];
     _noteController.text = _rating?.note ?? '';
     _loadChapters();
@@ -152,10 +150,10 @@ class _MangaDetailPageState extends State<MangaDetailPage> {
     final results = await source.search(author);
     if (!mounted) return;
     setState(() {
-      _authorWorks = rankMangaResults(results, author)
-          .where((item) => item.id != _current.id)
-          .take(10)
-          .toList();
+      _authorWorks = rankMangaResults(
+        results,
+        author,
+      ).where((item) => item.id != _current.id).take(10).toList();
     });
   }
 
@@ -303,7 +301,6 @@ class _MangaDetailPageState extends State<MangaDetailPage> {
     } catch (_) {}
   }
 
-
   /// Batch 28: 配套小说 — the novel counterpart of this
   /// manga, matched on the Legado sources by title (strict
   /// relevance only, like the other companion rails).
@@ -330,9 +327,7 @@ class _MangaDetailPageState extends State<MangaDetailPage> {
       final page = await BangumiApi.bangumiSearch(query, limit: 12);
       if (page != null && page.items.isNotEmpty) {
         if (!mounted) return;
-        setState(
-          () => _pairedAnime = rankCrossAnime(page.items, manga.title),
-        );
+        setState(() => _pairedAnime = rankCrossAnime(page.items, manga.title));
         break;
       }
     }
@@ -387,8 +382,9 @@ class _MangaDetailPageState extends State<MangaDetailPage> {
       _thumbnails = const [];
     });
     AnikumoDialog.showToast(
-      message: S.f('原源无可读章节，已自动切换到 {}',
-          [MangaSources.byId(found.source)?.name ?? found.source]),
+      message: S.f('原源无可读章节，已自动切换到 {}', [
+        MangaSources.byId(found.source)?.name ?? found.source,
+      ]),
     );
     _loadDetails();
     _loadDownloads();
@@ -457,12 +453,12 @@ class _MangaDetailPageState extends State<MangaDetailPage> {
           ),
         )
         .then((_) {
-      if (!mounted) return;
-      setState(() {
-        _progress =
-        MangaLibraryStore.loadProgressMap()[_current.storageKey];
-      });
-    });
+          if (!mounted) return;
+          setState(() {
+            _progress =
+                MangaLibraryStore.loadProgressMap()[_current.storageKey];
+          });
+        });
   }
 
   void _resume() {
@@ -471,574 +467,616 @@ class _MangaDetailPageState extends State<MangaDetailPage> {
       if (_chapters.isNotEmpty) _openReader(0);
       return;
     }
-    final index =
-        _chapters.indexWhere((chapter) => chapter.id == progress.chapterId);
-    _openReader(index >= 0 ? index : 0,
-        initialPage: index >= 0 ? progress.page : 0);
+    final index = _chapters.indexWhere(
+      (chapter) => chapter.id == progress.chapterId,
+    );
+    _openReader(
+      index >= 0 ? index : 0,
+      initialPage: index >= 0 ? progress.page : 0,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final manga = _manga;
-    final displayedChapters =
-        _descending ? _chapters.reversed.toList() : _chapters;
+    final displayedChapters = _descending
+        ? _chapters.reversed.toList()
+        : _chapters;
     // Batch 30: cap the eagerly built chapter rows — a
     // 1000+-chapter series used to build every row up front
     // and jank the page open. The rest is one tap away.
     final visibleChapters = _showAllChapters
         ? displayedChapters
         : displayedChapters.take(300).toList();
-    return Scaffold(
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(
-          0,
-          0,
-          0,
-          StyleString.sectionSpace,
-        ),
-        children: [
-          // ── Immersive hero (batch 38, Violet Glass): blurred
-          // cover backdrop fading into the page background,
-          // glass round buttons, cover + title overlaid.
-          SizedBox(
-            height: 264,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                // Batch 49: boundary — the blurred backdrop
-                // rasterizes once, not per scroll frame.
-                RepaintBoundary(
-                  child: ImageFiltered(
-                  imageFilter: ui.ImageFilter.blur(sigmaX: 26, sigmaY: 26),
-                  child: MangaCover(
-                    url: manga.coverUrl,
-                    width: MediaQuery.sizeOf(context).width,
-                    height: 264,
-                    radius: 0,
-                    headers: manga.coverHeaders,
-                    transformOf: manga.coverTransformOf,
-                    transform: coverTransformCallback(manga),
-                  ),
-                  ),
-                ),
-                ColoredBox(color: Colors.black.withValues(alpha: 0.38)),
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Colors.transparent,
-                        VioletGlass.background(context),
-                      ],
-                      stops: const [0.45, 1],
+    // Batch 292: scheme-1 palette alignment only
+    // (dark base + warm accent); layout unchanged.
+    return Theme(
+      data: immersiveHomeTheme(Theme.of(context)),
+      child: Scaffold(
+        backgroundColor: ImmersivePalette.background,
+        body: ListView(
+          padding: const EdgeInsets.fromLTRB(0, 0, 0, StyleString.sectionSpace),
+          children: [
+            // ── Immersive hero (batch 38, Violet Glass): blurred
+            // cover backdrop fading into the page background,
+            // glass round buttons, cover + title overlaid.
+            SizedBox(
+              height: 264,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  // Batch 49: boundary — the blurred backdrop
+                  // rasterizes once, not per scroll frame.
+                  RepaintBoundary(
+                    child: ImageFiltered(
+                      imageFilter: ui.ImageFilter.blur(sigmaX: 26, sigmaY: 26),
+                      child: MangaCover(
+                        url: manga.coverUrl,
+                        width: MediaQuery.sizeOf(context).width,
+                        height: 264,
+                        radius: 0,
+                        headers: manga.coverHeaders,
+                        transformOf: manga.coverTransformOf,
+                        transform: coverTransformCallback(manga),
+                      ),
                     ),
                   ),
-                ),
-                SafeArea(
-                  bottom: false,
-                  child: Column(
-                    children: [
-                      Row(
-                        children: [
-                          const SizedBox(width: 8),
-                          IconButton(
-                            tooltip: S.t('返回'),
-                            onPressed: () => context.pop(),
-                            icon: const Icon(AnikumoIcons.arrow_back_rounded,
-                                color: Colors.white),
-                          ),
-                          const Spacer(),
-                          IconButton(
-                            onPressed: _toggleFavorite,
-                            icon: Icon(
-                              _isFavorite
-                                  ? AnikumoIcons.favorite_rounded
-                                  : AnikumoIcons.favorite_border_rounded,
-                              color: _isFavorite
-                                  ? VioletGlass.lavender
-                                  : Colors.white,
+                  ColoredBox(color: Colors.black.withValues(alpha: 0.38)),
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Colors.transparent,
+                          VioletGlass.background(context),
+                        ],
+                        stops: const [0.45, 1],
+                      ),
+                    ),
+                  ),
+                  SafeArea(
+                    bottom: false,
+                    child: Column(
+                      children: [
+                        Row(
+                          children: [
+                            const SizedBox(width: 8),
+                            IconButton(
+                              tooltip: S.t('返回'),
+                              onPressed: () => context.pop(),
+                              icon: const Icon(
+                                AnikumoIcons.arrow_back_rounded,
+                                color: Colors.white,
+                              ),
                             ),
-                            tooltip: _isFavorite ? S.t('取消收藏') : S.t('收藏'),
+                            const Spacer(),
+                            // Batch 297 (#24): share QR code.
+                            IconButton(
+                              tooltip: S.t('生成二维码'),
+                              onPressed: () => showWorkQrCode(
+                                context,
+                                title: manga.title,
+                              ),
+                              icon: const Icon(
+                                AnikumoIcons.share_outlined,
+                                color: Colors.white,
+                              ),
+                            ),
+                            IconButton(
+                              onPressed: _toggleFavorite,
+                              icon: Icon(
+                                _isFavorite
+                                    ? AnikumoIcons.favorite_rounded
+                                    : AnikumoIcons.favorite_border_rounded,
+                                color: _isFavorite
+                                    ? VioletGlass.lavender
+                                    : Colors.white,
+                              ),
+                              tooltip: _isFavorite ? S.t('取消收藏') : S.t('收藏'),
+                            ),
+                            const SizedBox(width: 8),
+                          ],
+                        ),
+                        const Spacer(),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(
+                            StyleString.pagePadding,
+                            0,
+                            StyleString.pagePadding,
+                            14,
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              MangaCover(
+                                url: manga.coverUrl,
+                                width: 96,
+                                height: 148,
+                                radius: 14,
+                                headers: manga.coverHeaders,
+                                transformOf: manga.coverTransformOf,
+                                transform: coverTransformCallback(manga),
+                              ),
+                              const SizedBox(width: 14),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      manga.title,
+                                      maxLines: 3,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.titleLarge
+                                          ?.copyWith(
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.w800,
+                                            height: 1.25,
+                                          ),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    if (manga.author.isNotEmpty)
+                                      Text(
+                                        S.f('作者：{}', [manga.author]),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.bodySmall
+                                            ?.copyWith(color: Colors.white70),
+                                      ),
+                                    const SizedBox(height: 8),
+                                    Wrap(
+                                      spacing: 8,
+                                      children: [
+                                        if (manga.statusLabel.isNotEmpty)
+                                          Chip(
+                                            label: Text(manga.statusLabel),
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                          ),
+                                        if (manga.year != null)
+                                          Chip(
+                                            label: Text('${manga.year}'),
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                          ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: StyleString.pagePadding,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (manga.tags.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        // Batch 90: tags are tappable — a tap opens
+                        // that tag's manga on this source (previously
+                        // the chips were inert labels).
+                        for (final tag in manga.tags.take(10))
+                          ActionChip(
+                            label: Text(tag),
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () => _openTag(tag),
+                          ),
+                      ],
+                    ),
+                  ],
+                  if (manga.description.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    GestureDetector(
+                      onTap: () => setState(
+                        () => _expandedDescription = !_expandedDescription,
+                      ),
+                      child: Text(
+                        manga.description,
+                        maxLines: _expandedDescription ? null : 4,
+                        overflow: _expandedDescription
+                            ? null
+                            : TextOverflow.ellipsis,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          height: 1.5,
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (_thumbnails.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    Text(
+                      S.t('内容预览'),
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      height: 150,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: _thumbnails.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: 8),
+                        itemBuilder: (context, index) => GestureDetector(
+                          onTap: _chapters.isEmpty
+                              ? null
+                              : () => _openReader(0),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: CachedNetworkImage(
+                              imageUrl: _thumbnails[index],
+                              cacheManager: mangaPageCacheManager,
+                              width: 106,
+                              height: 150,
+                              fit: BoxFit.cover,
+                              fadeInDuration: Duration.zero,
+                              errorWidget: (context, _, _) =>
+                                  const SizedBox.shrink(),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 18),
+                  FilledButton.icon(
+                    onPressed: _loadingChapters || _chapters.isEmpty
+                        ? null
+                        : _resume,
+                    icon: Icon(
+                      _progress == null
+                          ? AnikumoIcons.menu_book_rounded
+                          : AnikumoIcons.play_arrow_rounded,
+                    ),
+                    label: Text(
+                      _progress == null
+                          ? S.t('开始阅读')
+                          : S.f('继续阅读 · {} 第 {} 页', [
+                              _progress!.chapterLabel,
+                              _progress!.page + 1,
+                            ]),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  _ratingCard(context),
+                  if (_switchingSource)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 14),
+                      child: Row(
+                        children: [
+                          const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
                           ),
                           const SizedBox(width: 8),
+                          Text(
+                            S.t('原源不可读，正在自动切换源…'),
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.primary,
+                            ),
+                          ),
                         ],
                       ),
-                      const Spacer(),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(
-                          StyleString.pagePadding,
-                          0,
-                          StyleString.pagePadding,
-                          14,
-                        ),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            MangaCover(
-                              url: manga.coverUrl,
-                              width: 96,
-                              height: 148,
-                              radius: 14,
-                              headers: manga.coverHeaders,
-                              transformOf: manga.coverTransformOf,
-                              transform: coverTransformCallback(manga),
-                            ),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    manga.title,
-                                    maxLines: 3,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.titleLarge
-                                        ?.copyWith(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.w800,
-                                      height: 1.25,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  if (manga.author.isNotEmpty)
-                                    Text(
-                                      S.f('作者：{}', [manga.author]),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.bodySmall
-                                          ?.copyWith(color: Colors.white70),
-                                    ),
-                                  const SizedBox(height: 8),
-                                  Wrap(
-                                    spacing: 8,
-                                    children: [
-                                      if (manga.statusLabel.isNotEmpty)
-                                        Chip(
-                                          label: Text(manga.statusLabel),
-                                          visualDensity:
-                                              VisualDensity.compact,
-                                        ),
-                                      if (manga.year != null)
-                                        Chip(
-                                          label: Text('${manga.year}'),
-                                          visualDensity:
-                                              VisualDensity.compact,
-                                        ),
-                                    ],
-                                  ),
-                                ],
+                    ),
+                  if (_switchedFromName != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 14),
+                      child: Row(
+                        children: [
+                          Icon(
+                            AnikumoIcons.swap_horiz_rounded,
+                            size: 16,
+                            color: theme.colorScheme.primary,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              S.f('已从「{}」自动切换到「{}」（原源无可读章节）', [
+                                _switchedFromName,
+                                MangaSources.byId(_current.source)?.name ??
+                                    _current.source,
+                              ]),
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.primary,
                               ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  const SizedBox(height: 18),
+                  Row(
+                    children: [
+                      Text(
+                        S.f('章节（{}）', [_chapters.length]),
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const Spacer(),
+                      TextButton.icon(
+                        onPressed: () => setState(() {
+                          _descending = !_descending;
+                          _showAllChapters = false;
+                        }),
+                        icon: Icon(
+                          _descending
+                              ? AnikumoIcons.arrow_downward_rounded
+                              : AnikumoIcons.arrow_upward_rounded,
+                          size: 16,
+                        ),
+                        label: Text(_descending ? S.t('最新在前') : S.t('从头看起')),
+                      ),
+                    ],
+                  ),
+                  if (_loadingChapters)
+                    const Padding(
+                      padding: EdgeInsets.all(28),
+                      child: Center(child: CircularProgressIndicator()),
+                    )
+                  else if (_chaptersError != null && _chapters.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.all(28),
+                      child: Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              _chaptersError!,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: Theme.of(context).colorScheme.error,
+                              ),
+                            ),
+                            if (_verificationUrl != null)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 8),
+                                child: MangaVerificationButton(
+                                  url: _verificationUrl!,
+                                  onSolved: () {
+                                    setState(() {
+                                      _loadingChapters = true;
+                                      _chaptersError = null;
+                                      _chaptersVerification = false;
+                                    });
+                                    _loadChapters();
+                                  },
+                                ),
+                              ),
+                            TextButton(
+                              onPressed: () {
+                                setState(() {
+                                  _loadingChapters = true;
+                                  _chaptersError = null;
+                                  _chaptersVerification = false;
+                                });
+                                _loadChapters();
+                              },
+                              child: Text(S.t('章节加载失败，点这里重试')),
                             ),
                           ],
                         ),
                       ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: StyleString.pagePadding,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-          if (manga.tags.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                // Batch 90: tags are tappable — a tap opens
-                // that tag's manga on this source (previously
-                // the chips were inert labels).
-                for (final tag in manga.tags.take(10))
-                  ActionChip(
-                    label: Text(tag),
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () => _openTag(tag),
-                  ),
-              ],
-            ),
-          ],
-          if (manga.description.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            GestureDetector(
-              onTap: () => setState(
-                () => _expandedDescription = !_expandedDescription,
-              ),
-              child: Text(
-                manga.description,
-                maxLines: _expandedDescription ? null : 4,
-                overflow:
-                    _expandedDescription ? null : TextOverflow.ellipsis,
-                style: theme.textTheme.bodyMedium?.copyWith(height: 1.5),
-              ),
-            ),
-          ],
-          if (_thumbnails.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            Text(
-              S.t('内容预览'),
-              style: theme.textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 8),
-            SizedBox(
-              height: 150,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: _thumbnails.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 8),
-                itemBuilder: (context, index) => GestureDetector(
-                  onTap: _chapters.isEmpty
-                      ? null
-                      : () => _openReader(0),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: CachedNetworkImage(
-                      imageUrl: _thumbnails[index],
-                      cacheManager: mangaPageCacheManager,
-                      width: 106,
-                      height: 150,
-                      fit: BoxFit.cover,
-                      fadeInDuration: Duration.zero,
-                      errorWidget: (context, _, _) =>
-                          const SizedBox.shrink(),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-          const SizedBox(height: 18),
-          FilledButton.icon(
-            onPressed: _loadingChapters || _chapters.isEmpty ? null : _resume,
-            icon: Icon(
-              _progress == null
-                  ? AnikumoIcons.menu_book_rounded
-                  : AnikumoIcons.play_arrow_rounded,
-            ),
-            label: Text(
-              _progress == null
-                  ? S.t('开始阅读')
-                  : S.f('继续阅读 · {} 第 {} 页', [_progress!.chapterLabel, _progress!.page + 1]),
-            ),
-          ),
-          const SizedBox(height: 18),
-          _ratingCard(context),
-          if (_switchingSource)
-            Padding(
-              padding: const EdgeInsets.only(top: 14),
-              child: Row(
-                children: [
-                  const SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    S.t('原源不可读，正在自动切换源…'),
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.primary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          if (_switchedFromName != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 14),
-              child: Row(
-                children: [
-                  Icon(
-                    AnikumoIcons.swap_horiz_rounded,
-                    size: 16,
-                    color: theme.colorScheme.primary,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      S.f('已从「{}」自动切换到「{}」（原源无可读章节）',
-                          [_switchedFromName, MangaSources.byId(_current.source)?.name ?? _current.source]),
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.primary,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          const SizedBox(height: 18),
-          Row(
-            children: [
-              Text(
-                S.f('章节（{}）', [_chapters.length]),
-                style: theme.textTheme.titleSmall
-                    ?.copyWith(fontWeight: FontWeight.w700),
-              ),
-              const Spacer(),
-              TextButton.icon(
-                onPressed: () => setState(() {
-                      _descending = !_descending;
-                      _showAllChapters = false;
-                    }),
-                icon: Icon(
-                  _descending
-                      ? AnikumoIcons.arrow_downward_rounded
-                      : AnikumoIcons.arrow_upward_rounded,
-                  size: 16,
-                ),
-                label: Text(_descending ? S.t('最新在前') : S.t('从头看起')),
-              ),
-            ],
-          ),
-          if (_loadingChapters)
-            const Padding(
-              padding: EdgeInsets.all(28),
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else if (_chaptersError != null && _chapters.isEmpty)
-            Padding(
-              padding: const EdgeInsets.all(28),
-              child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      _chaptersError!,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                    ),
-                    if (_verificationUrl != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: MangaVerificationButton(
-                          url: _verificationUrl!,
-                          onSolved: () {
-                            setState(() {
-                              _loadingChapters = true;
-                              _chaptersError = null;
-                              _chaptersVerification = false;
-                            });
-                            _loadChapters();
-                          },
-                        ),
-                      ),
-                    TextButton(
-                      onPressed: () {
-                        setState(() {
-                          _loadingChapters = true;
-                          _chaptersError = null;
-                          _chaptersVerification = false;
-                        });
-                        _loadChapters();
-                      },
-                      child: Text(S.t('章节加载失败，点这里重试')),
-                    ),
-                  ],
-                ),
-              ),
-            )
-          else if (_chapters.isEmpty)
-            Padding(
-              padding: const EdgeInsets.all(28),
-              child: Center(child: Text(S.t('这个源暂时没有可读的章节'))),
-            )
-          else
-            for (final chapter in visibleChapters)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: AnimatedDefaultTextStyle(
-                  duration: const Duration(milliseconds: 200),
-                  style: TextStyle(
-                    color: _progress?.chapterId == chapter.id
-                        ? theme.colorScheme.primary
-                        : theme.colorScheme.onSurface,
-                    fontWeight: _progress?.chapterId == chapter.id
-                        ? FontWeight.w700
-                        : FontWeight.w400,
-                    fontSize: 15,
-                  ),
-                  child: Text(
-                    chapter.displayLabel,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                subtitle: chapter.detailSubtitle.isEmpty
-                    ? null
-                    : Text(chapter.detailSubtitle),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (_downloadProgress.containsKey(chapter.id))
-                      SizedBox(
-                        width: 22,
-                        height: 22,
-                        child: CircularProgressIndicator(
-                          value: _downloadProgress[chapter.id],
-                          strokeWidth: 2.5,
-                        ),
-                      )
-                    else
-                      // Batch 104: a local (CBZ-imported) book
-                      // already lives on disk — its chapters
-                      // ARE downloaded by definition, so the
-                      // row shows the done state instead of
-                      // offering a download that could only
-                      // fail on file:// page urls.
-                      Builder(builder: (context) {
-                        final downloaded =
-                            _current.source == LocalMangaSource.sourceId ||
-                                _downloadedKeys.contains(chapter.id);
-                        return IconButton(
-                          visualDensity: VisualDensity.compact,
-                          icon: AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 180),
-                            child: Icon(
-                              downloaded
-                                  ? AnikumoIcons.download_done_rounded
-                                  : AnikumoIcons.download_outlined,
-                              key: ValueKey(downloaded),
-                              size: 20,
-                            ),
+                    )
+                  else if (_chapters.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.all(28),
+                      child: Center(child: Text(S.t('这个源暂时没有可读的章节'))),
+                    )
+                  else
+                    for (final chapter in visibleChapters)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: AnimatedDefaultTextStyle(
+                          duration: const Duration(milliseconds: 200),
+                          style: TextStyle(
+                            color: _progress?.chapterId == chapter.id
+                                ? theme.colorScheme.primary
+                                : theme.colorScheme.onSurface,
+                            fontWeight: _progress?.chapterId == chapter.id
+                                ? FontWeight.w700
+                                : FontWeight.w400,
+                            fontSize: 15,
                           ),
-                          tooltip: downloaded ? S.t('已下载') : S.t('下载本话（离线）'),
-                          onPressed:
-                              downloaded ? null : () => _downloadChapter(chapter),
-                        );
-                      }),
-                    const Icon(AnikumoIcons.chevron_right_rounded),
+                          child: Text(
+                            chapter.displayLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        subtitle: chapter.detailSubtitle.isEmpty
+                            ? null
+                            : Text(chapter.detailSubtitle),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (_downloadProgress.containsKey(chapter.id))
+                              SizedBox(
+                                width: 22,
+                                height: 22,
+                                child: CircularProgressIndicator(
+                                  value: _downloadProgress[chapter.id],
+                                  strokeWidth: 2.5,
+                                ),
+                              )
+                            else
+                              // Batch 104: a local (CBZ-imported) book
+                              // already lives on disk — its chapters
+                              // ARE downloaded by definition, so the
+                              // row shows the done state instead of
+                              // offering a download that could only
+                              // fail on file:// page urls.
+                              Builder(
+                                builder: (context) {
+                                  final downloaded =
+                                      _current.source ==
+                                          LocalMangaSource.sourceId ||
+                                      _downloadedKeys.contains(chapter.id);
+                                  return IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    icon: AnimatedSwitcher(
+                                      duration: const Duration(
+                                        milliseconds: 180,
+                                      ),
+                                      child: Icon(
+                                        downloaded
+                                            ? AnikumoIcons.download_done_rounded
+                                            : AnikumoIcons.download_outlined,
+                                        key: ValueKey(downloaded),
+                                        size: 20,
+                                      ),
+                                    ),
+                                    tooltip: downloaded
+                                        ? S.t('已下载')
+                                        : S.t('下载本话（离线）'),
+                                    onPressed: downloaded
+                                        ? null
+                                        : () => _downloadChapter(chapter),
+                                  );
+                                },
+                              ),
+                            const Icon(AnikumoIcons.chevron_right_rounded),
+                          ],
+                        ),
+                        onTap: () => _openReader(_chapters.indexOf(chapter)),
+                      ),
+                  if (!_showAllChapters && displayedChapters.length > 300)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        S.f('展开全部 {} 章', [displayedChapters.length]),
+                        style: TextStyle(color: theme.colorScheme.primary),
+                      ),
+                      trailing: const Icon(AnikumoIcons.expand_more),
+                      onTap: () => setState(() => _showAllChapters = true),
+                    ),
+                  if (_pairedAnime.isNotEmpty) ...[
+                    const SizedBox(height: 22),
+                    _railTitle(S.t('配套动漫')),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      height: 216,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: _pairedAnime.length,
+                        separatorBuilder: (context, index) =>
+                            const SizedBox(width: 10),
+                        itemBuilder: (context, index) => SizedBox(
+                          width: 104,
+                          child: BangumiCardV(
+                            bangumiItem: _pairedAnime[index],
+                            canTap: true,
+                          ),
+                        ),
+                      ),
+                    ),
                   ],
-                ),
-                onTap: () =>
-                    _openReader(_chapters.indexOf(chapter)),
-              ),
-          if (!_showAllChapters && displayedChapters.length > 300)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(
-                S.f('展开全部 {} 章', [displayedChapters.length]),
-                style: TextStyle(color: theme.colorScheme.primary),
-              ),
-              trailing: const Icon(AnikumoIcons.expand_more),
-              onTap: () => setState(() => _showAllChapters = true),
-            ),
-          if (_pairedAnime.isNotEmpty) ...[
-            const SizedBox(height: 22),
-            _railTitle(S.t('配套动漫')),
-            const SizedBox(height: 10),
-            SizedBox(
-              height: 216,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: _pairedAnime.length,
-                separatorBuilder: (context, index) =>
-                    const SizedBox(width: 10),
-                itemBuilder: (context, index) => SizedBox(
-                  width: 104,
-                  child: BangumiCardV(
-                    bangumiItem: _pairedAnime[index],
-                    canTap: true,
-                  ),
-                ),
-              ),
-            ),
-          ],
-          if (_pairedNovels.isNotEmpty) ...[
-            const SizedBox(height: 22),
-            _railTitle(S.t('配套小说')),
-            const SizedBox(height: 10),
-            SizedBox(
-              height: 218,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: _pairedNovels.length,
-                separatorBuilder: (context, index) =>
-                    const SizedBox(width: 10),
-                itemBuilder: (context, index) =>
-                    NovelRailCard(item: _pairedNovels[index]),
-              ),
-            ),
-          ],
-          if (_authorWorks.isNotEmpty) ...[
-            const SizedBox(height: 22),
-            _railTitle(S.t('作者的其他作品')),
-            const SizedBox(height: 10),
-            SizedBox(
-              height: 208,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: _authorWorks.length,
-                separatorBuilder: (context, index) =>
-                    const SizedBox(width: 10),
-                itemBuilder: (context, index) => MangaRailCard(
-                  item: _authorWorks[index],
-                  onTap: () => context.pushNamed(
-                    '/manga/detail',
-                    arguments: _authorWorks[index],
-                  ),
-                ),
-              ),
-            ),
-          ],
-          if (_tagRecs.isNotEmpty) ...[
-            const SizedBox(height: 22),
-            _railTitle(S.t('你可能还喜欢')),
-            const SizedBox(height: 10),
-            SizedBox(
-              height: 208,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: _tagRecs.length,
-                separatorBuilder: (context, index) =>
-                    const SizedBox(width: 10),
-                itemBuilder: (context, index) => MangaRailCard(
-                  item: _tagRecs[index],
-                  onTap: () => context.pushNamed(
-                    '/manga/detail',
-                    arguments: _tagRecs[index],
-                  ),
-                ),
+                  if (_pairedNovels.isNotEmpty) ...[
+                    const SizedBox(height: 22),
+                    _railTitle(S.t('配套小说')),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      height: 218,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: _pairedNovels.length,
+                        separatorBuilder: (context, index) =>
+                            const SizedBox(width: 10),
+                        itemBuilder: (context, index) =>
+                            NovelRailCard(item: _pairedNovels[index]),
+                      ),
+                    ),
+                  ],
+                  if (_authorWorks.isNotEmpty) ...[
+                    const SizedBox(height: 22),
+                    _railTitle(S.t('作者的其他作品')),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      height: 208,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: _authorWorks.length,
+                        separatorBuilder: (context, index) =>
+                            const SizedBox(width: 10),
+                        itemBuilder: (context, index) => MangaRailCard(
+                          item: _authorWorks[index],
+                          onTap: () => context.pushNamed(
+                            '/manga/detail',
+                            arguments: _authorWorks[index],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (_tagRecs.isNotEmpty) ...[
+                    const SizedBox(height: 22),
+                    _railTitle(S.t('你可能还喜欢')),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      height: 208,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: _tagRecs.length,
+                        separatorBuilder: (context, index) =>
+                            const SizedBox(width: 10),
+                        itemBuilder: (context, index) => MangaRailCard(
+                          item: _tagRecs[index],
+                          onTap: () => context.pushNamed(
+                            '/manga/detail',
+                            arguments: _tagRecs[index],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                  // Batch 271: source comments entry. Shown for
+                  // every JS source; the comments page itself
+                  // reports when the source has no comment surface.
+                  if (MangaSources.byId(manga.source)
+                      is JsBackedMangaSource) ...[
+                    const SizedBox(height: 22),
+                    _railTitle(S.t('评论')),
+                    const SizedBox(height: 10),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(
+                        AnikumoIcons.chat_bubble_outline_rounded,
+                      ),
+                      title: Text(S.t('查看评论')),
+                      subtitle: Text(S.t('评论来自内容源，需要登录时请先在源管理里登录')),
+                      trailing: const Icon(AnikumoIcons.chevron_right_rounded),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => MangaCommentsPage(manga: manga),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
           ],
-          // Batch 271: source comments entry. Shown for
-          // every JS source; the comments page itself
-          // reports when the source has no comment surface.
-          if (MangaSources.byId(manga.source) is JsBackedMangaSource) ...[
-            const SizedBox(height: 22),
-            _railTitle(S.t('评论')),
-            const SizedBox(height: 10),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(AnikumoIcons.chat_bubble_outline_rounded),
-              title: Text(S.t('查看评论')),
-              subtitle: Text(S.t('评论来自内容源，需要登录时请先在源管理里登录')),
-              trailing: const Icon(AnikumoIcons.chevron_right_rounded),
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => MangaCommentsPage(manga: manga),
-                ),
-              ),
-            ),
-          ],
-              ],
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
+
   /// Batch 92: companion-rail titles share the zone's
   /// section look — the violet gradient bar used by the
   /// explore/categories tab headers and the home sections —
@@ -1058,8 +1096,9 @@ class _MangaDetailPageState extends State<MangaDetailPage> {
         const SizedBox(width: 9),
         Text(
           title,
-          style: theme.textTheme.titleMedium
-              ?.copyWith(fontWeight: FontWeight.w800),
+          style: theme.textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.w800,
+          ),
         ),
       ],
     );
@@ -1072,10 +1111,7 @@ class _MangaDetailPageState extends State<MangaDetailPage> {
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
       decoration: BoxDecoration(
-        border: Border.all(
-          color: theme.colorScheme.outlineVariant,
-          width: 0.6,
-        ),
+        border: Border.all(color: theme.colorScheme.outlineVariant, width: 0.6),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
@@ -1085,8 +1121,9 @@ class _MangaDetailPageState extends State<MangaDetailPage> {
             children: [
               Text(
                 S.t('我的评分'),
-                style: theme.textTheme.titleSmall
-                    ?.copyWith(fontWeight: FontWeight.w700),
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
               ),
               const Spacer(),
               if (stars > 0)
@@ -1117,11 +1154,11 @@ class _MangaDetailPageState extends State<MangaDetailPage> {
                       scale: stars >= i - 0.5 ? 1.12 : 1.0,
                       duration: const Duration(milliseconds: 150),
                       child: Icon(
-                      stars >= i
-                          ? AnikumoIcons.star_rounded
-                          : stars >= i - 0.5
-                              ? AnikumoIcons.star_half_rounded
-                              : AnikumoIcons.star_border_rounded,
+                        stars >= i
+                            ? AnikumoIcons.star_rounded
+                            : stars >= i - 0.5
+                            ? AnikumoIcons.star_half_rounded
+                            : AnikumoIcons.star_border_rounded,
                         color: theme.colorScheme.primary,
                         size: 30,
                       ),
@@ -1159,9 +1196,9 @@ class _MangaDetailPageState extends State<MangaDetailPage> {
     );
     await MangaExtrasStore.saveRating(rating);
     if (!mounted) return;
-    setState(() => _rating = rating.stars <= 0 && rating.note.isEmpty
-        ? null
-        : rating);
+    setState(
+      () => _rating = rating.stars <= 0 && rating.note.isEmpty ? null : rating,
+    );
   }
 
   Future<void> _setNote(String note) async {
@@ -1173,9 +1210,9 @@ class _MangaDetailPageState extends State<MangaDetailPage> {
     );
     await MangaExtrasStore.saveRating(rating);
     if (!mounted) return;
-    setState(() => _rating = rating.stars <= 0 && rating.note.isEmpty
-        ? null
-        : rating);
+    setState(
+      () => _rating = rating.stars <= 0 && rating.note.isEmpty ? null : rating,
+    );
     AnikumoDialog.showToast(message: S.t('短评已保存'));
   }
 }

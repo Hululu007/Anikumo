@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:anikumo/services/sync/token_expiry.dart';
 
 import 'package:dio/dio.dart';
 import 'package:anikumo/request/config/api_endpoints.dart';
@@ -38,6 +39,7 @@ class BangumiClient {
       );
       return response.data;
     } on DioException catch (e) {
+      await _reportExpiredToken(e);
       throw await NetworkErrorMapper.mapException(e);
     }
   }
@@ -66,6 +68,7 @@ class BangumiClient {
       );
       return response.data;
     } on DioException catch (e) {
+      await _reportExpiredToken(e);
       throw await NetworkErrorMapper.mapException(e);
     }
   }
@@ -96,7 +99,19 @@ class BangumiClient {
       );
       return response.data;
     } on DioException catch (e) {
+      await _reportExpiredToken(e);
       throw await NetworkErrorMapper.mapException(e);
+    }
+  }
+
+  Future<void> _reportExpiredToken(DioException error) async {
+    final auth = error.requestOptions.headers['Authorization'];
+    if (auth is String && auth.startsWith('Bearer ')) {
+      await TokenExpiry.report(
+        'Bangumi',
+        auth.substring(7),
+        error.response?.statusCode,
+      );
     }
   }
 

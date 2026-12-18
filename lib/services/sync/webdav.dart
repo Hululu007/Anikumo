@@ -9,6 +9,7 @@ import 'package:anikumo/services/logging/logger.dart';
 import 'package:anikumo/modules/collect/collect_module.dart';
 import 'package:anikumo/modules/collect/collect_change_module.dart';
 import 'package:anikumo/services/sync/history_sync_service.dart';
+import 'package:anikumo/services/sync/sync_rollback.dart';
 import 'package:anikumo/services/sync/zone_sync.dart';
 import 'package:anikumo/services/sync/webdav_remote_file_commit.dart';
 import 'package:anikumo/utils/async_serial_queue.dart';
@@ -116,12 +117,24 @@ class WebDav {
         await client.read2File(remotePath, temp.path);
         remote = ZoneBundle.decode(await temp.readAsString());
       }
-      final decision = decideZoneSync(
+      final decision = decideZoneSyncWithRollback(
         localHash: localBundle.hash,
         remoteHash: remote?.hash,
         lastSyncedHash: ZoneSyncService.lastSyncedHash(zone),
         localIsEmpty: ZoneSyncService.payloadIsEmpty(zone, localPayload),
+        pendingUploadHash: ZoneSyncService.pendingUploadHash(zone),
       );
+      // Batch 297 (#25): keep the pre-sync local
+      // version whenever this sync is about to change
+      // either side, so it can be rolled back to.
+      if (decision == ZoneSyncDecision.upload ||
+          decision == ZoneSyncDecision.download) {
+        await SyncRollbackStore.snapshotCurrent(
+          zone,
+          reason: SyncSnapshotReason.beforeSync,
+          payload: localPayload,
+        );
+      }
       switch (decision) {
         case ZoneSyncDecision.none:
           return 'uptodate';
@@ -163,6 +176,12 @@ class WebDav {
         .where((c) => c.zone == zone)
         .firstOrNull;
     if (conflict == null) return;
+    // Batch 297 (#25): snapshot before the server
+    // copy overwrites local data.
+    await SyncRollbackStore.snapshotCurrent(
+      zone,
+      reason: SyncSnapshotReason.beforeConflictApply,
+    );
     await ZoneSyncService.applyPayload(zone, conflict.remotePayload);
     await ZoneSyncService.markSynced(
       zone,

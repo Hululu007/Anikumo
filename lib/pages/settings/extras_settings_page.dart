@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:anikumo/services/storage/safe_settings.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -56,13 +57,27 @@ class _ExtrasSettingsPageState extends State<ExtrasSettingsPage> {
       await GStorage.putSetting(SettingsKeys.mangaImageQuality, 'saver');
     } else {
       final backup = GStorage.getSetting(SettingsKeys.glassLevelBackup);
-      await GlassStyle.setLevel(
-        backup >= 0 ? backup : GlassStyle.levelLight,
-      );
+      await GlassStyle.setLevel(backup >= 0 ? backup : GlassStyle.levelLight);
       await GStorage.putSetting(SettingsKeys.mangaImageQuality, '');
     }
     await SmoothMode.setEnabled(value);
     if (mounted) setState(() {});
+  }
+
+  Future<void> _pickQuietTime(SettingKey<int> key) async {
+    final minute = readSettingOrDefault(key).clamp(0, 1439);
+    final result = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: minute ~/ 60, minute: minute % 60),
+    );
+    if (result == null) return;
+    await GStorage.putSetting(key, result.hour * 60 + result.minute);
+    if (mounted) setState(() {});
+  }
+
+  String _quietTimeLabel(SettingKey<int> key) {
+    final minute = readSettingOrDefault(key).clamp(0, 1439);
+    return TimeOfDay(hour: minute ~/ 60, minute: minute % 60).format(context);
   }
 
   Future<void> _exportHistory() async {
@@ -77,10 +92,10 @@ class _ExtrasSettingsPageState extends State<ExtrasSettingsPage> {
       ClipboardData(text: '${animeFile.path}\n${mangaFile.path}'),
     );
     AnikumoDialog.showToast(
-      message: S.f(
-        '已导出 {} 条动漫 + {} 条漫画记录，文件路径已复制',
-        [histories.length, manga.length],
-      ),
+      message: S.f('已导出 {} 条动漫 + {} 条漫画记录，文件路径已复制', [
+        histories.length,
+        manga.length,
+      ]),
     );
   }
 
@@ -172,8 +187,7 @@ class _ExtrasSettingsPageState extends State<ExtrasSettingsPage> {
       builder: (dialogContext) => AlertDialog(
         title: Text(S.t('恢复默认字体？')),
         content: Text(
-          S.f('将移除自定义字体「{}」，回到原来的字体。',
-              [CustomFontService.displayName]),
+          S.f('将移除自定义字体「{}」，回到原来的字体。', [CustomFontService.displayName]),
         ),
         actions: [
           TextButton(
@@ -190,7 +204,9 @@ class _ExtrasSettingsPageState extends State<ExtrasSettingsPage> {
     if (confirmed != true || !mounted) {
       return;
     }
-    await CustomFontService.clear(Provider.of<ThemeProvider>(context, listen: false));
+    await CustomFontService.clear(
+      Provider.of<ThemeProvider>(context, listen: false),
+    );
     AnikumoDialog.showToast(message: S.t('已恢复默认字体'));
     if (mounted) setState(() {});
   }
@@ -209,323 +225,389 @@ class _ExtrasSettingsPageState extends State<ExtrasSettingsPage> {
       title: Text(S.t('Anikumo 增强')),
       body: SettingsList(
         sections: [
-          SettingsSection(title: Text(S.t('动漫扩展')), tiles: [
-            SettingsTile(
-              leading: AnikumoIcons.extension_rounded,
-              title: Text(S.t('动漫功能仓库')),
-              description: Text(S.t('可选功能包：装好立即生效，没装的不会出现在动漫区里')),
-              onPressed: (context) => Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => const AnimeFeatureRepoPage(),
-                ),
-              ),
-            ),
-            if (AnimeFeatures.isInstalled(AnimeFeatures.statsId))
+          SettingsSection(
+            title: Text(S.t('动漫扩展')),
+            tiles: [
               SettingsTile(
-                leading: AnikumoIcons.bar_chart_rounded,
-                title: Text(S.t('观影报告')),
-                description: Text(S.t('累计时长、看过的番与集数、最近 7 天节奏')),
+                leading: AnikumoIcons.extension_rounded,
+                title: Text(S.t('动漫功能仓库')),
+                description: Text(S.t('可选功能包：装好立即生效，没装的不会出现在动漫区里')),
                 onPressed: (context) => Navigator.of(context).push(
                   MaterialPageRoute(
-                    builder: (_) => const AnimeStatsPage(),
+                    builder: (_) => const AnimeFeatureRepoPage(),
                   ),
                 ),
               ),
-          ]),
-          SettingsSection(title: Text(S.t('显示')), tiles: [
-            SettingsTile(
-              leading: AnikumoIcons.format_size_rounded,
-              title: Text(S.t('字体大小')),
-              description: Text(S.t('全应用文字缩放')),
-              // Batch 84: the four-segment switch is too
-              // wide to share a row with the label — at
-              // larger scales it crushed the label into a
-              // one-character-wide vertical strip. It gets
-              // its own full-width row instead.
-              stackTrailing: true,
-              trailing: SizedBox(
-                width: double.infinity,
-                child: SegmentedButton<double>(
-                segments: [
-                  ButtonSegment(value: 0.85, label: Text(S.t('小'))),
-                  ButtonSegment(value: 1.0, label: Text(S.t('标准'))),
-                  ButtonSegment(value: 1.15, label: Text(S.t('大'))),
-                  ButtonSegment(value: 1.3, label: Text(S.t('特大'))),
-                ],
-                selected: {
-                  _textScales.contains(textScale) ? textScale : 1.0,
-                },
-                onSelectionChanged: (selection) async {
+              if (AnimeFeatures.isInstalled(AnimeFeatures.statsId))
+                SettingsTile(
+                  leading: AnikumoIcons.bar_chart_rounded,
+                  title: Text(S.t('观影报告')),
+                  description: Text(S.t('累计时长、看过的番与集数、最近 7 天节奏')),
+                  onPressed: (context) => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const AnimeStatsPage()),
+                  ),
+                ),
+            ],
+          ),
+          SettingsSection(
+            title: Text(S.t('显示')),
+            tiles: [
+              SettingsTile(
+                leading: AnikumoIcons.format_size_rounded,
+                title: Text(S.t('字体大小')),
+                description: Text(S.t('全应用文字缩放')),
+                // Batch 84: the four-segment switch is too
+                // wide to share a row with the label — at
+                // larger scales it crushed the label into a
+                // one-character-wide vertical strip. It gets
+                // its own full-width row instead.
+                stackTrailing: true,
+                trailing: SizedBox(
+                  width: double.infinity,
+                  child: SegmentedButton<double>(
+                    segments: [
+                      ButtonSegment(value: 0.85, label: Text(S.t('小'))),
+                      ButtonSegment(value: 1.0, label: Text(S.t('标准'))),
+                      ButtonSegment(value: 1.15, label: Text(S.t('大'))),
+                      ButtonSegment(value: 1.3, label: Text(S.t('特大'))),
+                    ],
+                    selected: {
+                      _textScales.contains(textScale) ? textScale : 1.0,
+                    },
+                    onSelectionChanged: (selection) async {
+                      await GStorage.putSetting(
+                        SettingsKeys.textScaleFactor,
+                        selection.first,
+                      );
+                      if (mounted) setState(() {});
+                    },
+                    style: const ButtonStyle(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
+                ),
+              ),
+              SettingsTile(
+                leading: AnikumoIcons.font_download_outlined,
+                title: Text(S.t('自定义字体')),
+                description: Text(
+                  CustomFontService.hasCustomFont
+                      ? S.f('当前：{}', [CustomFontService.displayName])
+                      : S.t('导入 ttf / otf 字体文件，全应用生效'),
+                ),
+                value: Text(
+                  CustomFontService.hasCustomFont ? S.t('已启用') : S.t('未设置'),
+                ),
+                onPressed: (_) => _importCustomFont(),
+              ),
+              SettingsTile(
+                leading: AnikumoIcons.restart_alt_rounded,
+                title: Text(S.t('恢复默认字体')),
+                description: Text(S.t('移除自定义字体，回到原来的字体')),
+                enabled: CustomFontService.hasCustomFont,
+                onPressed: (_) => _restoreDefaultFont(),
+              ),
+              SettingsTile.switchTile(
+                leading: AnikumoIcons.dark_mode_rounded,
+                title: Text(S.t('定时深色模式')),
+                description: Text(S.t('跟随系统时，21:00–06:00 自动深色')),
+                initialValue: scheduledDark,
+                onToggle: (value) async {
                   await GStorage.putSetting(
-                    SettingsKeys.textScaleFactor,
-                    selection.first,
+                    SettingsKeys.scheduledDark,
+                    value ?? !scheduledDark,
                   );
                   if (mounted) setState(() {});
                 },
-                style: const ButtonStyle(
-                  visualDensity: VisualDensity.compact,
+              ),
+              SettingsDropdownTile<int>(
+                leading: AnikumoIcons.home_rounded,
+                title: Text(S.t('默认启动页')),
+                description: Text(S.t('打开 App 时先显示的页面')),
+                value: startTab.clamp(0, 7),
+                options: {
+                  for (var i = 0; i < _tabNames.length; i++)
+                    i: S.t(_tabNames[i]),
+                },
+                onChanged: (value) async {
+                  await GStorage.putSetting(SettingsKeys.startTabIndex, value);
+                  if (mounted) setState(() {});
+                },
+              ),
+            ],
+          ),
+          SettingsSection(
+            title: Text(S.t('流畅')),
+            tiles: [
+              SettingsTile.switchTile(
+                leading: AnikumoIcons.speed_rounded,
+                title: Text(S.t('流畅模式')),
+                description: Text(
+                  S.t('关玻璃效果、停大部分入场动画（榜单 3D 入场除外）、漫画图片省流，换取最大流畅'),
                 ),
+                initialValue: SmoothMode.enabled,
+                onToggle: (value) =>
+                    _setSmoothMode(value ?? !SmoothMode.enabled),
+              ),
+            ],
+          ),
+          SettingsSection(
+            title: Text(S.t('提醒')),
+            tiles: [
+              SettingsTile.switchTile(
+                leading: Icons.do_not_disturb_on_outlined,
+                title: Text(S.t('通知免打扰时段')),
+                description: Text(S.t('时段内仅记录站内通知；起止相同为全天')),
+                initialValue: readSettingOrDefault(
+                  SettingsKeys.notificationQuietEnabled,
                 ),
-              ),
-            ),
-            SettingsTile(
-              leading: AnikumoIcons.font_download_outlined,
-              title: Text(S.t('自定义字体')),
-              description: Text(
-                CustomFontService.hasCustomFont
-                    ? S.f('当前：{}', [CustomFontService.displayName])
-                    : S.t('导入 ttf / otf 字体文件，全应用生效'),
-              ),
-              value: Text(
-                CustomFontService.hasCustomFont ? S.t('已启用') : S.t('未设置'),
-              ),
-              onPressed: (_) => _importCustomFont(),
-            ),
-            SettingsTile(
-              leading: AnikumoIcons.restart_alt_rounded,
-              title: Text(S.t('恢复默认字体')),
-              description: Text(S.t('移除自定义字体，回到原来的字体')),
-              enabled: CustomFontService.hasCustomFont,
-              onPressed: (_) => _restoreDefaultFont(),
-            ),
-            SettingsTile.switchTile(
-              leading: AnikumoIcons.dark_mode_rounded,
-              title: Text(S.t('定时深色模式')),
-              description: Text(S.t('跟随系统时，21:00–06:00 自动深色')),
-              initialValue: scheduledDark,
-              onToggle: (value) async {
-                await GStorage.putSetting(
-                  SettingsKeys.scheduledDark,
-                  value ?? !scheduledDark,
-                );
-                if (mounted) setState(() {});
-              },
-            ),
-            SettingsDropdownTile<int>(
-              leading: AnikumoIcons.home_rounded,
-              title: Text(S.t('默认启动页')),
-              description: Text(S.t('打开 App 时先显示的页面')),
-              value: startTab.clamp(0, 7),
-              options: {
-                for (var i = 0; i < _tabNames.length; i++) i: S.t(_tabNames[i]),
-              },
-              onChanged: (value) async {
-                await GStorage.putSetting(SettingsKeys.startTabIndex, value);
-                if (mounted) setState(() {});
-              },
-            ),
-          ]),
-          SettingsSection(title: Text(S.t('流畅')), tiles: [
-            SettingsTile.switchTile(
-              leading: AnikumoIcons.speed_rounded,
-              title: Text(S.t('流畅模式')),
-              description:
-                  Text(S.t('关玻璃效果、停大部分入场动画（榜单 3D 入场除外）、漫画图片省流，换取最大流畅')),
-              initialValue: SmoothMode.enabled,
-              onToggle: (value) =>
-                  _setSmoothMode(value ?? !SmoothMode.enabled),
-            ),
-          ]),
-          SettingsSection(title: Text(S.t('提醒')), tiles: [
-            SettingsTile.switchTile(
-              leading: Icons.notifications_rounded,
-              title: Text(S.t('追番更新通知')),
-              description: Text(S.t('打开 App 时检查在看的番剧，有新集就通知')),
-              initialValue:
-                  GStorage.getSetting(SettingsKeys.notifyAnimeUpdates),
-              onToggle: (value) async {
-                final enabled =
-                    value ?? !GStorage.getSetting(SettingsKeys.notifyAnimeUpdates);
-                await GStorage.putSetting(
-                  SettingsKeys.notifyAnimeUpdates,
-                  enabled,
-                );
-                if (enabled) {
-                  await UpdateNotificationService.requestPermission();
-                  unawaited(
-                    UpdateNotificationService.runChecksIfEnabled(force: true),
+                onToggle: (value) async {
+                  await GStorage.putSetting(
+                    SettingsKeys.notificationQuietEnabled,
+                    value ??
+                        !readSettingOrDefault(
+                          SettingsKeys.notificationQuietEnabled,
+                        ),
                   );
-                }
-                if (mounted) setState(() {});
-              },
-            ),
-            // Batch 287 (#9): download-finished pings,
-            // on by default (see the setting's default).
-            SettingsTile.switchTile(
-              leading: AnikumoIcons.download_rounded,
-              title: Text(S.t('下载完成通知')),
-              description: Text(S.t('动漫与漫画下载完成或失败时发系统通知')),
-              initialValue:
-                  GStorage.getSetting(SettingsKeys.notifyDownloadFinished),
-              onToggle: (value) async {
-                final enabled = value ??
-                    !GStorage.getSetting(SettingsKeys.notifyDownloadFinished);
-                await GStorage.putSetting(
+                  if (mounted) setState(() {});
+                },
+              ),
+              SettingsTile(
+                leading: Icons.bedtime_outlined,
+                title: Text(S.t('免打扰开始时间')),
+                description: Text(
+                  _quietTimeLabel(SettingsKeys.notificationQuietStart),
+                ),
+                onPressed: (_) =>
+                    _pickQuietTime(SettingsKeys.notificationQuietStart),
+              ),
+              SettingsTile(
+                leading: Icons.wb_sunny_outlined,
+                title: Text(S.t('免打扰结束时间')),
+                description: Text(
+                  _quietTimeLabel(SettingsKeys.notificationQuietEnd),
+                ),
+                onPressed: (_) =>
+                    _pickQuietTime(SettingsKeys.notificationQuietEnd),
+              ),
+              SettingsTile.switchTile(
+                leading: Icons.notifications_rounded,
+                title: Text(S.t('追番更新通知')),
+                description: Text(S.t('打开 App 时检查在看的番剧，有新集就通知')),
+                initialValue: GStorage.getSetting(
+                  SettingsKeys.notifyAnimeUpdates,
+                ),
+                onToggle: (value) async {
+                  final enabled =
+                      value ??
+                      !GStorage.getSetting(SettingsKeys.notifyAnimeUpdates);
+                  await GStorage.putSetting(
+                    SettingsKeys.notifyAnimeUpdates,
+                    enabled,
+                  );
+                  if (enabled) {
+                    await UpdateNotificationService.requestPermission();
+                    unawaited(
+                      UpdateNotificationService.runChecksIfEnabled(force: true),
+                    );
+                  }
+                  if (mounted) setState(() {});
+                },
+              ),
+              // Batch 287 (#9): download-finished pings,
+              // on by default (see the setting's default).
+              SettingsTile.switchTile(
+                leading: AnikumoIcons.download_rounded,
+                title: Text(S.t('下载完成通知')),
+                description: Text(S.t('动漫与漫画下载完成或失败时发系统通知')),
+                initialValue: GStorage.getSetting(
                   SettingsKeys.notifyDownloadFinished,
-                  enabled,
-                );
-                if (enabled) {
-                  await UpdateNotificationService.requestPermission();
-                }
-                if (mounted) setState(() {});
-              },
-            ),
-            SettingsTile.switchTile(
-              leading: AnikumoIcons.inventory_2_rounded,
-              title: Text(S.t('完结自动归档')),
-              description: Text(S.t('在看的番剧全集播完且全部看完时，自动移入「看过」')),
-              initialValue:
-                  GStorage.getSetting(SettingsKeys.autoArchiveFinished),
-              onToggle: (value) async {
-                final enabled = value ??
-                    !GStorage.getSetting(SettingsKeys.autoArchiveFinished);
-                await GStorage.putSetting(
+                ),
+                onToggle: (value) async {
+                  final enabled =
+                      value ??
+                      !GStorage.getSetting(SettingsKeys.notifyDownloadFinished);
+                  await GStorage.putSetting(
+                    SettingsKeys.notifyDownloadFinished,
+                    enabled,
+                  );
+                  if (enabled) {
+                    await UpdateNotificationService.requestPermission();
+                  }
+                  if (mounted) setState(() {});
+                },
+              ),
+              SettingsTile.switchTile(
+                leading: AnikumoIcons.inventory_2_rounded,
+                title: Text(S.t('完结自动归档')),
+                description: Text(S.t('在看的番剧全集播完且全部看完时，自动移入「看过」')),
+                initialValue: GStorage.getSetting(
                   SettingsKeys.autoArchiveFinished,
-                  enabled,
-                );
-                if (mounted) setState(() {});
-              },
-            ),
-          ]),
-          SettingsSection(title: Text(S.t('安全')), tiles: [
-            SettingsTile(
-              leading: AnikumoIcons.lock_rounded,
-              title: Text(S.t('应用锁（PIN）')),
-              description: Text(PinLock.isEnabled ? S.t('已开启') : S.t('未开启')),
-              trailing: PinLock.isEnabled
-                  ? Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        TextButton(
-                          onPressed: () => _pinDialog(changing: true),
-                          child: Text(S.t('修改')),
-                        ),
-                        TextButton(
-                          onPressed: () async {
-                            await PinLock.clear();
-                            if (mounted) setState(() {});
-                          },
-                          child: Text(S.t('关闭')),
-                        ),
-                      ],
-                    )
-                  : TextButton(
-                      onPressed: () => _pinDialog(changing: false),
-                      child: Text(S.t('设置')),
-                    ),
-            ),
-            // Batch 275 (#46): biometric lock — standalone
-            // when no PIN is set, a shortcut on the PIN pad
-            // when one is.
-            SettingsTile.switchTile(
-              leading: Icons.fingerprint,
-              title: Text(S.t('生物识别锁')),
-              description: Text(
-                S.t('用指纹 / 面容 / 设备密码解锁；已设 PIN 时作为 PIN 的快捷解锁'),
+                ),
+                onToggle: (value) async {
+                  final enabled =
+                      value ??
+                      !GStorage.getSetting(SettingsKeys.autoArchiveFinished);
+                  await GStorage.putSetting(
+                    SettingsKeys.autoArchiveFinished,
+                    enabled,
+                  );
+                  if (mounted) setState(() {});
+                },
               ),
-              initialValue:
-                  GStorage.getSetting(SettingsKeys.appLockEnabled),
-              onToggle: (value) async {
-                final enable = value ??
-                    !GStorage.getSetting(SettingsKeys.appLockEnabled);
-                if (enable) {
-                  if (!await PrivacyGate.canAuthenticate()) {
-                    if (mounted) {
-                      AnikumoDialog.showToast(
-                        context: context,
-                        message: S.t('这台设备没有可用的指纹 / 面容 / 锁屏密码'),
-                      );
+            ],
+          ),
+          SettingsSection(
+            title: Text(S.t('安全')),
+            tiles: [
+              SettingsTile(
+                leading: AnikumoIcons.lock_rounded,
+                title: Text(S.t('应用锁（PIN）')),
+                description: Text(PinLock.isEnabled ? S.t('已开启') : S.t('未开启')),
+                trailing: PinLock.isEnabled
+                    ? Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          TextButton(
+                            onPressed: () => _pinDialog(changing: true),
+                            child: Text(S.t('修改')),
+                          ),
+                          TextButton(
+                            onPressed: () async {
+                              await PinLock.clear();
+                              if (mounted) setState(() {});
+                            },
+                            child: Text(S.t('关闭')),
+                          ),
+                        ],
+                      )
+                    : TextButton(
+                        onPressed: () => _pinDialog(changing: false),
+                        child: Text(S.t('设置')),
+                      ),
+              ),
+              // Batch 275 (#46): biometric lock — standalone
+              // when no PIN is set, a shortcut on the PIN pad
+              // when one is.
+              SettingsTile.switchTile(
+                leading: Icons.fingerprint,
+                title: Text(S.t('生物识别锁')),
+                description: Text(
+                  S.t('用指纹 / 面容 / 设备密码解锁；已设 PIN 时作为 PIN 的快捷解锁'),
+                ),
+                initialValue: GStorage.getSetting(SettingsKeys.appLockEnabled),
+                onToggle: (value) async {
+                  final enable =
+                      value ??
+                      !GStorage.getSetting(SettingsKeys.appLockEnabled);
+                  if (enable) {
+                    if (!await PrivacyGate.canAuthenticate()) {
+                      if (mounted) {
+                        AnikumoDialog.showToast(
+                          context: context,
+                          message: S.t('这台设备没有可用的指纹 / 面容 / 锁屏密码'),
+                        );
+                      }
+                      return;
                     }
-                    return;
+                    if (!await PrivacyGate.authenticate()) {
+                      return; // cancelled — stay off
+                    }
                   }
-                  if (!await PrivacyGate.authenticate()) {
-                    return; // cancelled — stay off
-                  }
-                }
-                await GStorage.putSetting(
-                  SettingsKeys.appLockEnabled,
-                  enable,
-                );
-                if (mounted) setState(() {});
-              },
-            ),
-            // Batch 275 (#47): guest mode.
-            SettingsTile.switchTile(
-              leading: AnikumoIcons.visibility_off_rounded,
-              title: Text(S.t('访客模式')),
-              description: Text(S.t('临时隐藏历史、收藏总览与继续观看（只隐藏显示，不删数据）')),
-              initialValue: GStorage.getSetting(SettingsKeys.guestMode),
-              onToggle: (value) async {
-                await GStorage.putSetting(
-                  SettingsKeys.guestMode,
-                  value ?? !GStorage.getSetting(SettingsKeys.guestMode),
-                );
-                if (mounted) setState(() {});
-              },
-            ),
-          ]),
-          SettingsSection(title: Text(S.t('播放')), tiles: [
-            SettingsTile(
-              leading: AnikumoIcons.play_circle_rounded,
-              title: Text(S.t('播放增强')),
-              description: Text(S.t('24 项播放优化 + 12 项播放功能')),
-              onPressed: (context) => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const PlayerEnhancePage(),
+                  await GStorage.putSetting(
+                    SettingsKeys.appLockEnabled,
+                    enable,
+                  );
+                  if (mounted) setState(() {});
+                },
+              ),
+              // Batch 275 (#47): guest mode.
+              SettingsTile.switchTile(
+                leading: AnikumoIcons.visibility_off_rounded,
+                title: Text(S.t('访客模式')),
+                description: Text(S.t('临时隐藏历史、收藏总览与继续观看（只隐藏显示，不删数据）')),
+                initialValue: GStorage.getSetting(SettingsKeys.guestMode),
+                onToggle: (value) async {
+                  await GStorage.putSetting(
+                    SettingsKeys.guestMode,
+                    value ?? !GStorage.getSetting(SettingsKeys.guestMode),
+                  );
+                  if (mounted) setState(() {});
+                },
+              ),
+            ],
+          ),
+          SettingsSection(
+            title: Text(S.t('播放')),
+            tiles: [
+              SettingsTile(
+                leading: AnikumoIcons.play_circle_rounded,
+                title: Text(S.t('播放增强')),
+                description: Text(S.t('24 项播放优化 + 12 项播放功能')),
+                onPressed: (context) => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const PlayerEnhancePage(),
+                  ),
                 ),
               ),
-            ),
-          ]),
-          SettingsSection(title: Text(S.t('内容')), tiles: [
-            SettingsTile(
-              leading: AnikumoIcons.filter_alt_rounded,
-              title: Text(S.t('标题关键词过滤')),
-              description: Text(S.t('含关键词的番剧不在热门/发现里出现')),
-              onPressed: (context) => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const TitleFilterPage(),
+            ],
+          ),
+          SettingsSection(
+            title: Text(S.t('内容')),
+            tiles: [
+              SettingsTile(
+                leading: AnikumoIcons.filter_alt_rounded,
+                title: Text(S.t('标题关键词过滤')),
+                description: Text(S.t('含关键词的番剧不在热门/发现里出现')),
+                onPressed: (context) => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const TitleFilterPage(),
+                  ),
                 ),
               ),
-            ),
-          ]),
-          SettingsSection(title: Text(S.t('数据')), tiles: [
-            SettingsTile(
-              leading: AnikumoIcons.storage_rounded,
-              title: Text(S.t('存储管理')),
-              description: Text(S.t('图片缓存、漫画下载、文档占用与清理')),
-              onPressed: (context) => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const StorageManagePage(),
+            ],
+          ),
+          SettingsSection(
+            title: Text(S.t('数据')),
+            tiles: [
+              SettingsTile(
+                leading: AnikumoIcons.storage_rounded,
+                title: Text(S.t('存储管理')),
+                description: Text(S.t('图片缓存、漫画下载、文档占用与清理')),
+                onPressed: (context) => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const StorageManagePage(),
+                  ),
                 ),
               ),
-            ),
-            SettingsTile(
-              leading: AnikumoIcons.history_rounded,
-              title: Text(S.t('统一历史搜索')),
-              description: Text(S.t('动漫观看 + 漫画阅读历史一起搜')),
-              onPressed: (context) => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const UnifiedHistoryPage(),
+              SettingsTile(
+                leading: AnikumoIcons.history_rounded,
+                title: Text(S.t('统一历史搜索')),
+                description: Text(S.t('动漫观看 + 漫画阅读历史一起搜')),
+                onPressed: (context) => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const UnifiedHistoryPage(),
+                  ),
                 ),
               ),
-            ),
-            SettingsTile(
-              leading: AnikumoIcons.pie_chart_rounded,
-              title: Text(S.t('追番进度总览')),
-              description: Text(S.t('每部在看番剧看到第几话')),
-              onPressed: (context) => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const WatchingProgressPage(),
+              SettingsTile(
+                leading: AnikumoIcons.pie_chart_rounded,
+                title: Text(S.t('追番进度总览')),
+                description: Text(S.t('每部在看番剧看到第几话')),
+                onPressed: (context) => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const WatchingProgressPage(),
+                  ),
                 ),
               ),
-            ),
-            SettingsTile(
-              leading: AnikumoIcons.file_download_outlined,
-              title: Text(S.t('导出历史 CSV')),
-              description: Text(S.t('动漫 + 漫画记录导出为表格文件')),
-              onPressed: (_) => _exportHistory(),
-            ),
-          ]),
+              SettingsTile(
+                leading: AnikumoIcons.file_download_outlined,
+                title: Text(S.t('导出历史 CSV')),
+                description: Text(S.t('动漫 + 漫画记录导出为表格文件')),
+                onPressed: (_) => _exportHistory(),
+              ),
+            ],
+          ),
         ],
       ),
     );
@@ -544,9 +626,9 @@ class _SectionTitle extends StatelessWidget {
       child: Text(
         title,
         style: Theme.of(context).textTheme.titleSmall?.copyWith(
-              color: Theme.of(context).colorScheme.primary,
-              fontWeight: FontWeight.w800,
-            ),
+          color: Theme.of(context).colorScheme.primary,
+          fontWeight: FontWeight.w800,
+        ),
       ),
     );
   }
@@ -604,8 +686,7 @@ class _TitleFilterPageState extends State<TitleFilterPage> {
             ],
           ),
           const SizedBox(height: 16),
-          if (keywords.isEmpty)
-            Text(S.t('还没有关键词。添加后，标题含该词的番剧会从热门和发现里隐藏。')),
+          if (keywords.isEmpty) Text(S.t('还没有关键词。添加后，标题含该词的番剧会从热门和发现里隐藏。')),
           Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -614,12 +695,10 @@ class _TitleFilterPageState extends State<TitleFilterPage> {
                 Chip(
                   label: Text(keyword),
                   onDeleted: () async {
-                    await TitleFilterStore.saveKeywords(
-                      [
-                        for (final k in keywords)
-                          if (k != keyword) k,
-                      ],
-                    );
+                    await TitleFilterStore.saveKeywords([
+                      for (final k in keywords)
+                        if (k != keyword) k,
+                    ]);
                     if (mounted) setState(() {});
                   },
                 ),
@@ -696,8 +775,7 @@ class _StorageManagePageState extends State<StorageManagePage> {
                   trailing: TextButton(
                     onPressed: () async {
                       final temp = await getTemporaryDirectory();
-                      final dir =
-                          Directory('${temp.path}/libCachedImageData');
+                      final dir = Directory('${temp.path}/libCachedImageData');
                       if (await dir.exists()) {
                         await dir.delete(recursive: true);
                       }
@@ -775,20 +853,22 @@ class _UnifiedHistoryPageState extends State<UnifiedHistoryPage> {
               SlideInX(
                 delay: Duration(milliseconds: i * 30),
                 child: ListTile(
-                title: Text(
-                  anime[i].bangumiItem.nameCn.isNotEmpty
-                      ? anime[i].bangumiItem.nameCn
-                      : anime[i].bangumiItem.name,
-                ),
-                subtitle: Text(
-                  S.f('看到第 {} 话 · {}',
-                      [anime[i].lastWatchEpisode, anime[i].adapterName]),
-                ),
-                trailing: const Icon(AnikumoIcons.chevron_right_rounded),
-                onTap: () => context.pushNamed(
-                  '/info/',
-                  arguments: anime[i].bangumiItem,
-                ),
+                  title: Text(
+                    anime[i].bangumiItem.nameCn.isNotEmpty
+                        ? anime[i].bangumiItem.nameCn
+                        : anime[i].bangumiItem.name,
+                  ),
+                  subtitle: Text(
+                    S.f('看到第 {} 话 · {}', [
+                      anime[i].lastWatchEpisode,
+                      anime[i].adapterName,
+                    ]),
+                  ),
+                  trailing: const Icon(AnikumoIcons.chevron_right_rounded),
+                  onTap: () => context.pushNamed(
+                    '/info/',
+                    arguments: anime[i].bangumiItem,
+                  ),
                 ),
               ),
           ],
@@ -798,8 +878,11 @@ class _UnifiedHistoryPageState extends State<UnifiedHistoryPage> {
               ListTile(
                 title: Text(p.mangaTitle),
                 subtitle: Text(
-                  S.f('{} · 第 {} 页 · {}',
-                      [p.chapterLabel, p.page + 1, p.mangaSource]),
+                  S.f('{} · 第 {} 页 · {}', [
+                    p.chapterLabel,
+                    p.page + 1,
+                    p.mangaSource,
+                  ]),
                 ),
                 trailing: const Icon(AnikumoIcons.chevron_right_rounded),
                 onTap: () => context.pushNamed(
@@ -856,23 +939,23 @@ class WatchingProgressPage extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          S.f('已看 {} 集 · 最新第 {} 话',
-                              [h.progresses.length, h.lastWatchEpisode]),
+                          S.f('已看 {} 集 · 最新第 {} 话', [
+                            h.progresses.length,
+                            h.lastWatchEpisode,
+                          ]),
                         ),
                         const SizedBox(height: 4),
                         AnimatedBar(
                           value: h.lastWatchEpisode <= 0
                               ? 0
                               : (h.progresses.length / h.lastWatchEpisode)
-                                  .clamp(0.0, 1.0),
+                                    .clamp(0.0, 1.0),
                         ),
                       ],
                     ),
                     trailing: const Icon(AnikumoIcons.chevron_right_rounded),
-                    onTap: () => context.pushNamed(
-                      '/info/',
-                      arguments: h.bangumiItem,
-                    ),
+                    onTap: () =>
+                        context.pushNamed('/info/', arguments: h.bangumiItem),
                   ),
               ],
             ),

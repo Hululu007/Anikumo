@@ -15,7 +15,6 @@ import 'package:anikumo/modules/staff/staff_item.dart';
 
 part 'info_controller.g.dart';
 
-
 /// Batch 22: static session cache for anime detail data.
 /// Controllers are recreated per page entry, so the cache
 /// lives in statics: details for 10 minutes, first comment
@@ -29,8 +28,7 @@ class _InfoSessionCache {
   static BangumiItem? info(int id) {
     final entry = _info[id];
     if (entry == null) return null;
-    if (DateTime.now().difference(entry.$2) >
-        const Duration(minutes: 10)) {
+    if (DateTime.now().difference(entry.$2) > const Duration(minutes: 10)) {
       _info.remove(id);
       return null;
     }
@@ -45,8 +43,7 @@ class _InfoSessionCache {
   static (List<CommentItem>, int)? comments(int id) {
     final entry = _comments[id];
     if (entry == null) return null;
-    if (DateTime.now().difference(entry.$3) >
-        const Duration(minutes: 3)) {
+    if (DateTime.now().difference(entry.$3) > const Duration(minutes: 3)) {
       _comments.remove(id);
       return null;
     }
@@ -126,8 +123,10 @@ abstract class _InfoController with Store {
       await collectController.updateLocalCollect(bangumiItem);
       return true;
     } catch (e) {
-      AnikumoLogger()
-          .e('InfoController: failed to fill interest user profile', error: e);
+      AnikumoLogger().e(
+        'InfoController: failed to fill interest user profile',
+        error: e,
+      );
       return false;
     } finally {
       _isFillingInterestUserProfile = false;
@@ -173,6 +172,9 @@ abstract class _InfoController with Store {
     if (type == "init") {
       bangumiItem = value;
     } else {
+      if (value.totalEpisodes > 0) {
+        bangumiItem.totalEpisodes = value.totalEpisodes;
+      }
       bangumiItem.summary = value.summary;
       bangumiItem.tags = value.tags;
       bangumiItem.rank = value.rank;
@@ -189,8 +191,9 @@ abstract class _InfoController with Store {
       } else if (previousInterest == null || !previousInterest.hasUserProfile) {
         bangumiItem.interest = incomingInterest;
       } else {
-        bangumiItem.interest =
-            incomingInterest.copyWithUser(user: previousInterest.user);
+        bangumiItem.interest = incomingInterest.copyWithUser(
+          user: previousInterest.user,
+        );
       }
     }
     if (type == 'init') {
@@ -249,7 +252,8 @@ abstract class _InfoController with Store {
       }
     });
     AnikumoLogger().i(
-        'InfoController: loaded comments list length ${commentsList.length}, offset $_commentsOffset');
+      'InfoController: loaded comments list length ${commentsList.length}, offset $_commentsOffset',
+    );
   }
 
   Future<void> refreshBangumiCommentsSilently(int id) async {
@@ -268,11 +272,7 @@ abstract class _InfoController with Store {
     await BangumiApi.getCharatersByBangumiID(id).then((value) {
       characterList.addAll(value.charactersList);
     });
-    Map<String, int> relationValue = {
-      '主角': 1,
-      '配角': 2,
-      '客串': 3,
-    };
+    Map<String, int> relationValue = {'主角': 1, '配角': 2, '客串': 3};
 
     try {
       characterList.sort((a, b) {
@@ -284,7 +284,8 @@ abstract class _InfoController with Store {
       AnikumoDialog.showToast(message: '$e');
     }
     AnikumoLogger().i(
-        'InfoController: loaded character list length ${characterList.length}');
+      'InfoController: loaded character list length ${characterList.length}',
+    );
   }
 
   Future<void> queryBangumiStaffsByID(int id) async {
@@ -292,8 +293,9 @@ abstract class _InfoController with Store {
     await BangumiApi.getBangumiStaffByID(id).then((value) {
       staffList.addAll(value.data);
     });
-    AnikumoLogger()
-        .i('InfoController: loaded staff list length ${staffList.length}');
+    AnikumoLogger().i(
+      'InfoController: loaded staff list length ${staffList.length}',
+    );
   }
 
   @action
@@ -345,8 +347,10 @@ abstract class _InfoController with Store {
       requestGeneration == _relationRequestGeneration &&
       bangumiItem.id == subjectId;
 
-  Future<bool> rateBangumi(BangumiReview review,
-      {required int localType}) async {
+  Future<bool> rateBangumi(
+    BangumiReview review, {
+    required int localType,
+  }) async {
     final updated = await BangumiApi.addOrUpdateBangumiEvaluationBySubjectID(
       bangumiItem.id,
       localType,
@@ -384,8 +388,10 @@ abstract class _InfoController with Store {
   /// the connected flow uses) so the rating has a
   /// collectible to live on. The caller is responsible
   /// for labelling the result as not synced.
-  Future<bool> rateBangumiLocalOnly(BangumiReview review,
-      {required int localType}) async {
+  Future<bool> rateBangumiLocalOnly(
+    BangumiReview review, {
+    required int localType,
+  }) async {
     bangumiItem.interest = BangumiInterest.mergeLocalSubmission(
       previous: bangumiItem.interest,
       rate: review.score,

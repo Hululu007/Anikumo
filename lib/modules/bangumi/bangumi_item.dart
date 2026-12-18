@@ -37,6 +37,11 @@ class BangumiItem {
   List<int> votesCount;
   @HiveField(14, defaultValue: '')
   String info;
+
+  /// Main-story episode count; zero means unknown (including legacy records).
+  @HiveField(15, defaultValue: 0)
+  int totalEpisodes;
+
   // Calendar metadata is separate from counted user tags and is not persisted.
   final List<String> metaTags;
   BangumiInterest? interest;
@@ -57,9 +62,19 @@ class BangumiItem {
     required this.votes,
     required this.votesCount,
     required this.info,
+    this.totalEpisodes = 0,
     this.metaTags = const [],
     this.interest,
   });
+
+  static int parseEpisodeTotal(Map<String, dynamic> json) {
+    for (final key in ['eps', 'total_episodes', 'totalEpisodes', 'eps_count']) {
+      final raw = json[key];
+      final count = raw is num ? raw.toInt() : int.tryParse('$raw');
+      if (count != null && count > 0) return count;
+    }
+    return 0;
+  }
 
   factory BangumiItem.fromJson(Map<String, dynamic> json) {
     List<String> parseBangumiAliases(Map<String, dynamic> jsonData) {
@@ -132,11 +147,13 @@ class BangumiItem {
     if (interestRaw is Map<String, dynamic>) {
       interest = BangumiInterest.fromJson(interestRaw);
     } else if (interestRaw is Map) {
-      interest =
-          BangumiInterest.fromJson(Map<String, dynamic>.from(interestRaw));
+      interest = BangumiInterest.fromJson(
+        Map<String, dynamic>.from(interestRaw),
+      );
     }
     return BangumiItem(
       id: json['id'],
+      totalEpisodes: parseEpisodeTotal(json),
       type: json['type'] ?? 2,
       name: json['name'] ?? '',
       nameCn: (json['name_cn'] ?? '') == ''
@@ -144,8 +161,9 @@ class BangumiItem {
           : json['name_cn'],
       summary: json['summary'] ?? '',
       airDate: airDateStr,
-      airWeekday:
-          dateStringToWeekday(airDateStr.isEmpty ? '2000-11-11' : airDateStr),
+      airWeekday: dateStringToWeekday(
+        airDateStr.isEmpty ? '2000-11-11' : airDateStr,
+      ),
       rank: json['rating']['rank'] ?? 0,
       images: Map<String, String>.from(
         json['images'] ??
@@ -154,23 +172,24 @@ class BangumiItem {
               "common": "",
               "medium": "",
               "small": "",
-              "grid": ""
+              "grid": "",
             },
       ),
       tags: tagList,
       alias: parseBangumiAliases(json),
       ratingScore: double.parse(
-          (json['rating']['score'] ?? 0.0).toDouble().toStringAsFixed(1)),
+        (json['rating']['score'] ?? 0.0).toDouble().toStringAsFixed(1),
+      ),
       votes: json['rating']['total'] ?? 0,
       votesCount: parseBangumiVoteCount(json),
       info: json['info'] ?? '',
       metaTags: rawMetaTags is List
           ? rawMetaTags
-              .whereType<String>()
-              .map((name) => name.trim())
-              .where((name) => name.isNotEmpty)
-              .toSet()
-              .toList()
+                .whereType<String>()
+                .map((name) => name.trim())
+                .where((name) => name.isNotEmpty)
+                .toSet()
+                .toList()
           : const [],
       interest: interest,
     );

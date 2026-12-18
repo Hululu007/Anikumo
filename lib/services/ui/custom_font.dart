@@ -1,4 +1,6 @@
 import 'package:anikumo/services/i18n/app_strings.dart';
+import 'package:anikumo/bean/theme/signature.dart';
+import 'package:anikumo/services/ui/theme_color_choice.dart';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -61,10 +63,10 @@ class CustomFontService {
   /// (dynamic-color themes read the family per build and
   /// need no rebuild).
   static void rebuildThemes(ThemeProvider provider) {
-    final colorSetting = GStorage.getSetting(SettingsKeys.themeColor);
-    final Color color = colorSetting == 'default' || colorSetting.isEmpty
-        ? Colors.green
-        : Color(int.parse(colorSetting, radix: 16));
+    final Color color = parseThemeColorSetting(
+          GStorage.getSetting(SettingsKeys.themeColor),
+        ) ??
+        Signature.primary;
     final oled = GStorage.getSetting(SettingsKeys.oledEnhance);
     ThemeData build(Brightness brightness) => ThemeData(
           useMaterial3: true,

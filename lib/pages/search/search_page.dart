@@ -24,6 +24,8 @@ import 'package:anikumo/modules/manga/manga_item.dart';
 import 'package:anikumo/pages/search/cross_search_widgets.dart';
 import 'package:anikumo/pages/search/search_controller.dart';
 import 'package:anikumo/services/cross_search_trio.dart';
+import 'package:anikumo/services/search/unified_search.dart';
+import 'package:anikumo/services/ui/immersive_home.dart';
 import 'package:anikumo/services/manga/cross_media.dart';
 import 'package:anikumo/services/manga/manga_api.dart';
 import 'package:anikumo/services/manga/manga_sources.dart';
@@ -123,6 +125,11 @@ class _SearchPageState extends State<SearchPage> {
   bool _mangaLoading = false;
   int _mangaGeneration = 0;
 
+  /// Batch 293 (#13): per-zone failure flags for the
+  /// grouped view — one zone failing renders its own
+  /// retry row and never takes the other groups down.
+  bool _mangaFailed = false;
+
   SearchPageController get _controller => widget.controller;
   bool get _hasSearched => _submittedQuery != null;
 
@@ -220,6 +227,9 @@ class _SearchPageState extends State<SearchPage> {
       _novelLoading = false;
       _filmResults = const [];
       _filmLoading = false;
+      _mangaFailed = false;
+      _novelFailed = false;
+      _filmFailed = false;
       _animeFetchedFor = null;
       _mangaFetchedFor = null;
       _novelFetchedFor = null;
@@ -281,6 +291,94 @@ class _SearchPageState extends State<SearchPage> {
       _filmFetchedFor = keyword;
       _searchFilm(keyword);
     }
+  }
+
+  /// Batch 293 (#13): single funnel for scope changes —
+  /// the top switch and every group's 查看全部 land here,
+  /// so lazy per-mode fetching behaves identically.
+  void _switchMode(CrossSearchMode mode) {
+    if (_searchMode != mode) setState(() => _searchMode = mode);
+    _ensureModeData(mode);
+  }
+
+  /// Batch 293 (#13): 查看全部 for one group — switches to
+  /// that zone's dedicated mode, which renders its full
+  /// result list for the same keyword (no refetch: the
+  /// grouped view already paid for it).
+  void _viewAll(CrossSearchMode section) {
+    final target = unifiedViewAllMode(section);
+    if (target != null) _switchMode(target);
+  }
+
+  /// Batch 293 (#13): retry one failed group in place;
+  /// the other groups keep their results untouched.
+  void _retrySection(CrossSearchMode section) {
+    final query = _submittedQuery;
+    if (query == null) return;
+    final keyword = SearchParser(query).toFilterState().keyword;
+    switch (section) {
+      case CrossSearchMode.anime:
+        _animeFetchedFor = query;
+        _controller.searchBangumi(query, type: 'init');
+      case CrossSearchMode.manga:
+        _mangaFetchedFor = keyword;
+        setState(() => _mangaFailed = false);
+        _searchManga(keyword);
+      case CrossSearchMode.novel:
+        _novelFetchedFor = keyword;
+        setState(() => _novelFailed = false);
+        _searchNovel(keyword);
+      case CrossSearchMode.film:
+        _filmFetchedFor = keyword;
+        setState(() => _filmFailed = false);
+        _searchFilm(keyword);
+      case CrossSearchMode.all:
+        break;
+    }
+  }
+
+  /// Batch 293 (#13): the 查看全部 trailing entry of a
+  /// group header, shown only when the preview is capped.
+  Widget? _viewAllTrailing(CrossSearchMode section, int totalCount) {
+    if (!unifiedSectionHasMore(totalCount)) return null;
+    return TextButton.icon(
+      onPressed: () => _viewAll(section),
+      icon: const Icon(AnikumoIcons.chevron_right_rounded, size: 18),
+      iconAlignment: IconAlignment.end,
+      label: Text(S.t('查看全部')),
+    );
+  }
+
+  /// Batch 293 (#13): one group's failure row — zone
+  /// label + its own retry, isolated from other groups.
+  Widget _sectionErrorRow(CrossSearchMode section) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Row(
+        children: [
+          Icon(
+            AnikumoIcons.cloud_off_rounded,
+            size: 20,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              S.f('{}搜索失败', [S.t(section.label)]),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+          TextButton.icon(
+            onPressed: () => _retrySection(section),
+            icon: const Icon(AnikumoIcons.refresh_rounded, size: 18),
+            label: Text(S.t('重试')),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _searchManga(String keyword) async {
@@ -345,6 +443,7 @@ class _SearchPageState extends State<SearchPage> {
     }
 
     List<MangaItem> results;
+    var failed = false;
     try {
       // Batch 72: parallel multi-source merge with partial
       // emissions (see MangaApi.searchMangaMulti).
@@ -354,11 +453,18 @@ class _SearchPageState extends State<SearchPage> {
         onPartial: apply,
       );
     } catch (_) {
-      results = const [];
+      // Batch 293 (#13): keep whatever partial merges
+      // already landed; the group only turns into a
+      // failure row when nothing arrived at all.
+      failed = true;
+      results = _mangaRawMerged;
     }
     if (!mounted || generation != _mangaGeneration) return;
     apply(results);
-    setState(() => _mangaLoading = false);
+    setState(() {
+      _mangaLoading = false;
+      _mangaFailed = failed;
+    });
     _checkMangaAvailability(_mangaResultsAll, generation);
   }
 
@@ -443,6 +549,7 @@ class _SearchPageState extends State<SearchPage> {
   List<NovelItem> _novelResultsAll = const [];
   bool _novelLoading = false;
   int _novelGeneration = 0;
+  bool _novelFailed = false;
 
   /// Batch 75: same trio bookkeeping as the manga side —
   /// the raw list behind the ranked views, the covered
@@ -474,12 +581,19 @@ class _SearchPageState extends State<SearchPage> {
     setState(() => _novelLoading = true);
     List<NovelItem> strictResults;
     List<NovelItem> allResults;
+    var failed = false;
     try {
-      final all = await NovelApi.searchCross(keyword);
+      // Batch 293 (#13): bounded wait — a wedged novel
+      // source must not hold its group (or the page)
+      // hostage; on timeout the group shows its retry row.
+      final all = await NovelApi.searchCross(
+        keyword,
+      ).timeout(const Duration(seconds: 60));
       _novelRawAll = all;
       strictResults = rankNovels(keyword, all, strict: true);
       allResults = rankNovels(keyword, all);
     } catch (_) {
+      failed = true;
       strictResults = const [];
       allResults = const [];
     }
@@ -488,6 +602,7 @@ class _SearchPageState extends State<SearchPage> {
       _novelResults = strictResults;
       _novelResultsAll = allResults;
       _novelLoading = false;
+      _novelFailed = failed;
     });
   }
 
@@ -498,6 +613,7 @@ class _SearchPageState extends State<SearchPage> {
   List<lg.MediaItem> _filmResults = const [];
   bool _filmLoading = false;
   int _filmGeneration = 0;
+  bool _filmFailed = false;
   FilmCrossFilter _filmFilter = FilmCrossFilter.all;
 
   Future<void> _searchFilm(String keyword) async {
@@ -520,43 +636,70 @@ class _SearchPageState extends State<SearchPage> {
     }
     setState(() => _filmLoading = true);
     List<lg.MediaItem> results;
+    var failed = false;
     try {
       final engine = await service.engine();
-      final page = await engine.search(lg.SearchRequest(keyword: keyword));
+      // Batch 293 (#13): same bounded wait as the novel
+      // group — film sources are user-installed CMS
+      // endpoints and can hang.
+      final page = await engine
+          .search(lg.SearchRequest(keyword: keyword))
+          .timeout(const Duration(seconds: 25));
       results = page.items;
     } catch (_) {
+      failed = true;
       results = const [];
     }
     if (!mounted || generation != _filmGeneration) return;
     setState(() {
       _filmResults = results;
       _filmLoading = false;
+      _filmFailed = failed;
     });
   }
 
   List<Widget> _filmSectionSlivers() {
-    if (_filmLoading && _filmResults.isEmpty) {
-      return const [
+    final status = unifiedSectionStatus(
+      loading: _filmLoading,
+      failed: _filmFailed,
+      count: _filmResults.length,
+    );
+    return switch (status) {
+      UnifiedSectionStatus.loading => const [
         SliverToBoxAdapter(
           child: Padding(
             padding: EdgeInsets.symmetric(vertical: 24),
             child: Center(child: LoadingIndicator(size: 28)),
           ),
         ),
-      ];
-    }
-    if (_filmResults.isEmpty) return const [];
-    return [
-      SliverToBoxAdapter(
-        child: CrossSectionHeader(title: S.t('影视'), count: _filmResults.length),
-      ),
-      SliverToBoxAdapter(
-        child: FilmRail(
-          items: _filmResults.take(12).toList(),
-          onTapItem: (item) => openFilmDetail(context, item),
+      ],
+      UnifiedSectionStatus.error => [
+        SliverToBoxAdapter(
+          child: CrossSectionHeader(title: S.t('影视'), count: 0),
         ),
-      ),
-    ];
+        SliverToBoxAdapter(child: _sectionErrorRow(CrossSearchMode.film)),
+      ],
+      UnifiedSectionStatus.empty => const [],
+      UnifiedSectionStatus.ready => [
+        SliverToBoxAdapter(
+          child: CrossSectionHeader(
+            title: S.t('影视'),
+            count: _filmResults.length,
+            busy: _filmLoading,
+            trailing: _viewAllTrailing(
+              CrossSearchMode.film,
+              _filmResults.length,
+            ),
+          ),
+        ),
+        SliverToBoxAdapter(
+          child: FilmRail(
+            items: unifiedSectionPreview(_filmResults),
+            onTapItem: (item) => openFilmDetail(context, item),
+          ),
+        ),
+      ],
+    };
   }
 
   List<Widget> _filmResultSlivers() {
@@ -762,7 +905,9 @@ class _SearchPageState extends State<SearchPage> {
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: Text(
-                    S.f('默认同时搜索的源，最多 {} 个；想一次搜全部源，用结果下方的「更多搜索」。', [maxCrossSearchSources]),
+                    S.f('默认同时搜索的源，最多 {} 个；想一次搜全部源，用结果下方的「更多搜索」。', [
+                      maxCrossSearchSources,
+                    ]),
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
@@ -826,23 +971,41 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   List<Widget> _novelSectionSlivers() {
-    if (_novelLoading) {
-      return const [
+    final status = unifiedSectionStatus(
+      loading: _novelLoading,
+      failed: _novelFailed,
+      count: _novelResults.length,
+    );
+    return switch (status) {
+      UnifiedSectionStatus.loading => const [
         SliverToBoxAdapter(
           child: Padding(
             padding: EdgeInsets.symmetric(vertical: 24),
             child: Center(child: LoadingIndicator(size: 28)),
           ),
         ),
-      ];
-    }
-    if (_novelResults.isEmpty) return const [];
-    return [
-      SliverToBoxAdapter(
-        child: CrossSectionHeader(title: S.t('小说'), count: _novelResults.length),
-      ),
-      NovelResultsSliver(items: _novelResults.take(10).toList()),
-    ];
+      ],
+      UnifiedSectionStatus.error => [
+        SliverToBoxAdapter(
+          child: CrossSectionHeader(title: S.t('小说'), count: 0),
+        ),
+        SliverToBoxAdapter(child: _sectionErrorRow(CrossSearchMode.novel)),
+      ],
+      UnifiedSectionStatus.empty => const [],
+      UnifiedSectionStatus.ready => [
+        SliverToBoxAdapter(
+          child: CrossSectionHeader(
+            title: S.t('小说'),
+            count: _novelResults.length,
+            trailing: _viewAllTrailing(
+              CrossSearchMode.novel,
+              _novelResults.length,
+            ),
+          ),
+        ),
+        NovelResultsSliver(items: unifiedSectionPreview(_novelResults)),
+      ],
+    };
   }
 
   List<Widget> _novelResultSlivers() {
@@ -891,7 +1054,20 @@ class _SearchPageState extends State<SearchPage> {
         ),
       ];
     }
-    if (_mangaResults.isEmpty) {
+    final status = unifiedSectionStatus(
+      loading: _mangaLoading,
+      failed: _mangaFailed,
+      count: _visibleMangaResults.length,
+    );
+    if (status == UnifiedSectionStatus.error) {
+      return [
+        SliverToBoxAdapter(
+          child: CrossSectionHeader(title: S.t('漫画'), count: 0),
+        ),
+        SliverToBoxAdapter(child: _sectionErrorRow(CrossSearchMode.manga)),
+      ];
+    }
+    if (_visibleMangaResults.isEmpty) {
       return [
         SliverToBoxAdapter(
           child: Padding(
@@ -911,9 +1087,14 @@ class _SearchPageState extends State<SearchPage> {
         child: CrossSectionHeader(
           title: S.t('漫画'),
           count: _visibleMangaResults.length,
+          busy: _mangaLoading,
+          trailing: _viewAllTrailing(
+            CrossSearchMode.manga,
+            _visibleMangaResults.length,
+          ),
         ),
       ),
-      MangaResultsSliver(items: _visibleMangaResults),
+      MangaResultsSliver(items: unifiedSectionPreview(_visibleMangaResults)),
     ];
   }
 
@@ -929,7 +1110,9 @@ class _SearchPageState extends State<SearchPage> {
         SliverToBoxAdapter(
           child: GeneralEmptyState(
             icon: AnikumoIcons.menu_book_outlined,
-            title: _mangaResultsAll.isEmpty ? S.t('没有找到漫画') : S.t('找到的漫画都无法观看，已自动隐藏'),
+            title: _mangaResultsAll.isEmpty
+                ? S.t('没有找到漫画')
+                : S.t('找到的漫画都无法观看，已自动隐藏'),
           ),
         ),
         ..._crossSearchFooter(manga: true),
@@ -1127,6 +1310,23 @@ class _SearchPageState extends State<SearchPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        // Batch 293 (#13): the scope switch lives at the
+        // top of the search page, selectable before
+        // submitting; the default stays this zone
+        // (anime) so existing habits are untouched.
+        Padding(
+          padding: const EdgeInsets.only(left: 16, bottom: 20),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: CrossSearchModeSwitch(
+                mode: _searchMode,
+                onChanged: _switchMode,
+              ),
+            ),
+          ),
+        ),
         _savedSearchesSection(theme),
         Material(
           type: MaterialType.transparency,
@@ -1261,10 +1461,7 @@ class _SearchPageState extends State<SearchPage> {
             scrollDirection: Axis.horizontal,
             child: CrossSearchModeSwitch(
               mode: _searchMode,
-              onChanged: (mode) {
-                setState(() => _searchMode = mode);
-                _ensureModeData(mode);
-              },
+              onChanged: _switchMode,
             ),
           ),
         ),
@@ -1291,7 +1488,12 @@ class _SearchPageState extends State<SearchPage> {
                 children: [
                   Expanded(
                     child: Text(
-                      S.t('搜索结果'),
+                      // Batch 293 (#13): in the grouped view
+                      // the anime group carries its zone
+                      // label like the other groups.
+                      _searchMode == CrossSearchMode.all
+                          ? S.t('动漫')
+                          : S.t('搜索结果'),
                       style: Theme.of(context).textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.w600,
                       ),
@@ -1322,8 +1524,11 @@ class _SearchPageState extends State<SearchPage> {
                 busy
                     ? S.t('正在搜索…')
                     : items.length < allItems.length
-                        ? S.f('{} 部番剧 · 隐藏 {} 部', [items.length, allItems.length - items.length])
-                        : S.f('{} 部番剧', [items.length]),
+                    ? S.f('{} 部番剧 · 隐藏 {} 部', [
+                        items.length,
+                        allItems.length - items.length,
+                      ])
+                    : S.f('{} 部番剧', [items.length]),
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
@@ -1364,7 +1569,9 @@ class _SearchPageState extends State<SearchPage> {
                   title: S.t('网络开小差了，搜索没能完成'),
                   actions: [
                     StateActionButton.tonal(
-                      onPressed: () => _submit(_submittedQuery!),
+                      onPressed: () => _searchMode == CrossSearchMode.all
+                          ? _retrySection(CrossSearchMode.anime)
+                          : _submit(_submittedQuery!),
                       icon: AnikumoIcons.refresh_rounded,
                       text: S.t('重试'),
                     ),
@@ -1394,11 +1601,44 @@ class _SearchPageState extends State<SearchPage> {
         )
       else
         _SearchResultGrid(
-          items: items,
+          // Batch 293 (#13): grouped view previews the
+          // first page of anime results; the dedicated
+          // anime mode keeps the full paged grid.
+          items: _searchMode == CrossSearchMode.all
+              ? unifiedSectionPreview(items)
+              : items,
           width: width,
           showRating: GStorage.getSetting(SettingsKeys.showRating),
         ),
-      if (allItems.isNotEmpty || !failed)
+      if (_searchMode == CrossSearchMode.all)
+        // Batch 293 (#13): the anime group's 查看全部 —
+        // offered when the preview is capped or more
+        // pages exist server-side.
+        if (!busy &&
+            unifiedSectionHasMore(
+              items.length,
+              hasMoreRemote: _controller.hasMoreSearchResults,
+            ))
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: () => _viewAll(CrossSearchMode.anime),
+                  icon: const Icon(
+                    AnikumoIcons.chevron_right_rounded,
+                    size: 18,
+                  ),
+                  iconAlignment: IconAlignment.end,
+                  label: Text(S.t('查看全部')),
+                ),
+              ),
+            ),
+          )
+        else
+          const SliverToBoxAdapter(child: SizedBox.shrink())
+      else if (allItems.isNotEmpty || !failed)
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 24),
@@ -1425,14 +1665,20 @@ class _SearchPageState extends State<SearchPage> {
     ];
 
     if (_searchMode == CrossSearchMode.all) {
-      if (allItems.isEmpty && !_mangaLoading && _mangaResults.isNotEmpty) {
-        // Anime found nothing but manga did: don't lead with the
-        // anime empty state.
-        return [modeSwitchSliver, ..._mangaSectionSlivers()];
-      }
+      // Batch 293 (#13): groups are independent — anime
+      // finding nothing (and not still loading/failing)
+      // hides only the anime group; manga/novel/film
+      // groups render regardless. The previous shape
+      // returned the manga group alone here and silently
+      // dropped novel and film results.
+      final animeStatus = unifiedSectionStatus(
+        loading: busy,
+        failed: failed,
+        count: allItems.length,
+      );
       return [
         modeSwitchSliver,
-        ...animeSlivers,
+        if (animeStatus != UnifiedSectionStatus.empty) ...animeSlivers,
         ..._mangaSectionSlivers(),
         ..._novelSectionSlivers(),
         ..._filmSectionSlivers(),
@@ -1443,77 +1689,84 @@ class _SearchPageState extends State<SearchPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: SysAppBar(
-        backgroundColor: Colors.transparent,
-        title: Text(S.t('番剧搜索')),
-      ),
-      body: SafeArea(
-        top: false,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final horizontal = constraints.maxWidth >= 700 ? 32.0 : 20.0;
-            final width = math.min(
-              _hasSearched ? 1120.0 : 760.0,
-              constraints.maxWidth - horizontal * 2,
-            );
-            final inset = (constraints.maxWidth - width) / 2;
-            final pinSearch =
-                _hasSearched &&
-                constraints.maxHeight >= 420 &&
-                MediaQuery.textScalerOf(context).scale(16) <= 24;
-            Widget scrollView(List<Widget> slivers) => CustomScrollView(
-              controller: _scroll,
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              slivers: [
-                SliverPadding(
-                  padding: EdgeInsets.fromLTRB(inset, 0, inset, 24),
-                  sliver: SliverMainAxisGroup(slivers: slivers),
-                ),
-              ],
-            );
-            return Column(
-              children: [
-                if (pinSearch)
-                  Padding(
-                    padding: EdgeInsets.symmetric(horizontal: inset),
-                    child: _header(),
+    // Batch 293 (#13): scheme-1 immersive dark treatment,
+    // scoped to the search page like home/detail/my.
+    return Theme(
+      data: immersiveHomeTheme(Theme.of(context)),
+      child: Scaffold(
+        backgroundColor: ImmersivePalette.background,
+        appBar: SysAppBar(
+          backgroundColor: Colors.transparent,
+          title: Text(S.t('番剧搜索')),
+        ),
+        body: SafeArea(
+          top: false,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final horizontal = constraints.maxWidth >= 700 ? 32.0 : 20.0;
+              final width = math.min(
+                _hasSearched ? 1120.0 : 760.0,
+                constraints.maxWidth - horizontal * 2,
+              );
+              final inset = (constraints.maxWidth - width) / 2;
+              final pinSearch =
+                  _hasSearched &&
+                  constraints.maxHeight >= 420 &&
+                  MediaQuery.textScalerOf(context).scale(16) <= 24;
+              Widget scrollView(List<Widget> slivers) => CustomScrollView(
+                controller: _scroll,
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                slivers: [
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(inset, 0, inset, 24),
+                    sliver: SliverMainAxisGroup(slivers: slivers),
                   ),
-                Expanded(
-                  child: _hasSearched
-                      ? AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 200),
-                          switchInCurve: Curves.easeOut,
-                          transitionBuilder: (child, animation) =>
-                              FadeTransition(
-                                opacity: animation,
-                                child: SlideTransition(
-                                  position: Tween<Offset>(
-                                    begin: const Offset(0, 0.015),
-                                    end: Offset.zero,
-                                  ).animate(animation),
-                                  child: child,
+                ],
+              );
+              return Column(
+                children: [
+                  if (pinSearch)
+                    Padding(
+                      padding: EdgeInsets.symmetric(horizontal: inset),
+                      child: _header(),
+                    ),
+                  Expanded(
+                    child: _hasSearched
+                        ? AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 200),
+                            switchInCurve: Curves.easeOut,
+                            transitionBuilder: (child, animation) =>
+                                FadeTransition(
+                                  opacity: animation,
+                                  child: SlideTransition(
+                                    position: Tween<Offset>(
+                                      begin: const Offset(0, 0.015),
+                                      end: Offset.zero,
+                                    ).animate(animation),
+                                    child: child,
+                                  ),
                                 ),
+                            child: KeyedSubtree(
+                              key: ValueKey('$_searchMode|$_submittedQuery'),
+                              child: Observer(
+                                builder: (_) => scrollView([
+                                  if (!pinSearch)
+                                    SliverToBoxAdapter(child: _header()),
+                                  ..._resultSlivers(width),
+                                ]),
                               ),
-                          child: KeyedSubtree(
-                            key: ValueKey('$_searchMode|$_submittedQuery'),
-                            child: Observer(
-                              builder: (_) => scrollView([
-                                if (!pinSearch)
-                                  SliverToBoxAdapter(child: _header()),
-                                ..._resultSlivers(width),
-                              ]),
                             ),
-                          ),
-                        )
-                      : scrollView([
-                          SliverToBoxAdapter(child: _header()),
-                          SliverToBoxAdapter(child: _discovery()),
-                        ]),
-                ),
-              ],
-            );
-          },
+                          )
+                        : scrollView([
+                            SliverToBoxAdapter(child: _header()),
+                            SliverToBoxAdapter(child: _discovery()),
+                          ]),
+                  ),
+                ],
+              );
+            },
+          ),
         ),
       ),
     );
@@ -1587,16 +1840,9 @@ class _VoiceListenSheetState extends State<_VoiceListenSheet> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              Icons.mic_rounded,
-              size: 44,
-              color: theme.colorScheme.primary,
-            ),
+            Icon(Icons.mic_rounded, size: 44, color: theme.colorScheme.primary),
             const SizedBox(height: 12),
-            Text(
-              S.t('正在聆听，说出想搜的作品名'),
-              style: theme.textTheme.titleMedium,
-            ),
+            Text(S.t('正在聆听，说出想搜的作品名'), style: theme.textTheme.titleMedium),
             const SizedBox(height: 10),
             Text(
               _liveText.isEmpty ? S.t('聆听中…') : _liveText,

@@ -12,6 +12,8 @@ import 'package:anikumo/pages/player/player_controller.dart';
 import 'package:anikumo/services/i18n/app_strings.dart';
 import 'package:anikumo/services/logging/logger.dart';
 import 'package:anikumo/services/player/audio_eq.dart';
+import 'package:anikumo/services/player/video_quality.dart';
+import 'package:anikumo/services/player/subtitle_overlay.dart';
 import 'package:anikumo/services/player/video_bookmarks.dart';
 import 'package:anikumo/services/subtitle/online_subtitle_service.dart';
 import 'package:anikumo/services/subtitle/subtitle_document.dart';
@@ -40,10 +42,8 @@ Future<void> showSubtitleSheet(
   await showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
-    builder: (sheetContext) => _SubtitleSheet(
-      player: player,
-      playerController: playerController,
-    ),
+    builder: (sheetContext) =>
+        _SubtitleSheet(player: player, playerController: playerController),
   );
 }
 
@@ -263,12 +263,9 @@ class _SubtitleSheetState extends State<_SubtitleSheet> {
       if (mounted) {
         AnikumoDialog.showToast(
           message: switch (e.failure) {
-            SubtitleTranslationFailure.alreadyChinese =>
-              S.t('已经是中文字幕，无需机翻'),
-            SubtitleTranslationFailure.emptyDocument =>
-              S.t('没有从文件里读到字幕'),
-            SubtitleTranslationFailure.translatorFailed =>
-              S.t('机翻失败，请稍后重试'),
+            SubtitleTranslationFailure.alreadyChinese => S.t('已经是中文字幕，无需机翻'),
+            SubtitleTranslationFailure.emptyDocument => S.t('没有从文件里读到字幕'),
+            SubtitleTranslationFailure.translatorFailed => S.t('机翻失败，请稍后重试'),
           },
         );
       }
@@ -334,9 +331,7 @@ class _SubtitleSheetState extends State<_SubtitleSheet> {
                 ListTile(
                   leading: const Radio<String>(value: 'no'),
                   title: Text(S.t('关闭')),
-                  onTap: _busy
-                      ? null
-                      : () => _setPrimary(SubtitleTrack.no()),
+                  onTap: _busy ? null : () => _setPrimary(SubtitleTrack.no()),
                 ),
                 for (final track in tracks)
                   ListTile(
@@ -439,16 +434,48 @@ class _SubtitleSheetState extends State<_SubtitleSheet> {
               onTap: (_busy || _translating) ? null : _pickAndTranslate,
             ),
             ValueListenableBuilder<bool>(
-              valueListenable:
-                  widget.playerController.liveTranslateEnabled,
+              valueListenable: widget.playerController.liveTranslateEnabled,
               builder: (context, liveEnabled, _) => SwitchListTile(
                 secondary: const Icon(Icons.translate_rounded),
                 title: Text(S.t('实时机翻浮层')),
                 subtitle: Text(S.t('把当前字幕行实时译成中文，显示在画面下方')),
                 value: liveEnabled,
                 onChanged: (value) {
-                  widget.playerController.liveTranslateEnabled.value =
-                      value;
+                  widget.playerController.liveTranslateEnabled.value = value;
+                },
+              ),
+            ),
+          ],
+          // Batch 298 (#8): floating subtitle window
+          // (Android system overlay). Enabling without
+          // the draw-over-apps grant guides to the system
+          // settings page instead of failing silently.
+          if (SubtitleOverlay.supported) ...[
+            const Divider(),
+            ValueListenableBuilder<bool>(
+              valueListenable: widget.playerController.subtitleOverlayEnabled,
+              builder: (context, overlayEnabled, _) => SwitchListTile(
+                secondary: const Icon(Icons.picture_in_picture_alt_rounded),
+                title: Text(S.t('悬浮字幕窗')),
+                subtitle: Text(S.t('把当前字幕显示在悬浮窗中，切到其他应用也能看；可拖动，双击关闭')),
+                value: overlayEnabled,
+                onChanged: (value) async {
+                  if (!value) {
+                    widget.playerController.subtitleOverlayEnabled.value =
+                        false;
+                    await SubtitleOverlay.setEnabledInSettings(false);
+                    return;
+                  }
+                  final permission = await SubtitleOverlay.permission();
+                  if (permission == SubtitleOverlayPermission.needsPermission) {
+                    AnikumoDialog.showToast(
+                      message: S.t('请先允许 Anikumo 显示在其他应用上层，再开启悬浮字幕窗'),
+                    );
+                    await SubtitleOverlay.requestPermission();
+                    return;
+                  }
+                  widget.playerController.subtitleOverlayEnabled.value = true;
+                  await SubtitleOverlay.setEnabledInSettings(true);
                 },
               ),
             ),
@@ -490,7 +517,8 @@ Future<void> showAudioEqSheet(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
-    builder: (sheetContext) => _AudioEqSheet(playerController: playerController),
+    builder: (sheetContext) =>
+        _AudioEqSheet(playerController: playerController),
   );
 }
 
@@ -506,18 +534,40 @@ class _AudioEqSheet extends StatefulWidget {
 class _AudioEqSheetState extends State<_AudioEqSheet> {
   late AudioEqSettings _settings = AudioEqSettings.load();
 
-  Future<void> _apply(AudioEqSettings next) async {
-    setState(() => _settings = next);
-    await AudioEqSettings.save(next);
+  // Batch 299 (#23): voice enhancement rides the same
+  // `af` chain; toggling applies live like the EQ.
+  late bool _voiceEnhance = VoiceEnhance.load();
+
+  Future<void> _applyChain() async {
     final player = widget.playerController.playback.mediaPlayer;
     final platform = player?.platform;
     if (platform is NativePlayer) {
       try {
-        await platform.setProperty('af', buildMpvAudioFilterChain(next));
+        await platform.setProperty(
+          'af',
+          buildMpvAudioFilterChain(_settings, voiceEnhance: _voiceEnhance),
+        );
       } catch (e) {
         AnikumoLogger().w('AudioEq: apply failed', error: e);
+        // Batch 299: say so instead of silently keeping
+        // a toggle that does nothing on this platform.
+        AnikumoDialog.showToast(message: S.t('当前平台不支持音频滤镜'));
       }
+    } else {
+      AnikumoDialog.showToast(message: S.t('当前平台不支持音频滤镜'));
     }
+  }
+
+  Future<void> _apply(AudioEqSettings next) async {
+    setState(() => _settings = next);
+    await AudioEqSettings.save(next);
+    await _applyChain();
+  }
+
+  Future<void> _applyVoiceEnhance(bool value) async {
+    setState(() => _voiceEnhance = value);
+    await VoiceEnhance.save(value);
+    await _applyChain();
   }
 
   @override
@@ -543,6 +593,15 @@ class _AudioEqSheetState extends State<_AudioEqSheet> {
                 ),
               ],
             ),
+            // Batch 299 (#23): dialogue clarity toggle.
+            SwitchListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              title: Text(S.t('人声增强')),
+              subtitle: Text(S.t('提升对白清晰度，均衡音量大小')),
+              value: _voiceEnhance,
+              onChanged: _applyVoiceEnhance,
+            ),
             for (var i = 0; i < AudioEqSettings.bandFrequencies.length; i++)
               Row(
                 children: [
@@ -561,8 +620,7 @@ class _AudioEqSheetState extends State<_AudioEqSheet> {
                       min: -12,
                       max: 12,
                       divisions: 24,
-                      label:
-                          '${_settings.gains[i].toStringAsFixed(0)} dB',
+                      label: '${_settings.gains[i].toStringAsFixed(0)} dB',
                       onChanged: _settings.enabled
                           ? (value) {
                               final gains = [..._settings.gains];
@@ -593,6 +651,224 @@ class _AudioEqSheetState extends State<_AudioEqSheet> {
                 child: Text(S.t('重置')),
               ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Batch 299 (#22): the clarity sheet. Renditions come
+/// from the player's video tracks first (HLS/DASH
+/// variants mpv already knows; switching keeps the
+/// playhead), else from parsing the HLS master playlist
+/// (switching reopens the variant at the saved
+/// position). A single-rendition line says so plainly.
+/// The film zone plays through this same player page,
+/// so both zones get the entry.
+Future<void> showVideoQualitySheet(
+  BuildContext context, {
+  required PlayerController playerController,
+}) async {
+  final player = playerController.playback.mediaPlayer;
+  if (player == null) {
+    AnikumoDialog.showToast(message: S.t('暂未获取到播放器，请等视频显示后重试'));
+    return;
+  }
+  await showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    builder: (sheetContext) =>
+        _VideoQualitySheet(player: player, playerController: playerController),
+  );
+}
+
+class _VideoQualitySheet extends StatefulWidget {
+  const _VideoQualitySheet({
+    required this.player,
+    required this.playerController,
+  });
+
+  final Player player;
+  final PlayerController playerController;
+
+  @override
+  State<_VideoQualitySheet> createState() => _VideoQualitySheetState();
+}
+
+class _VideoQualitySheetState extends State<_VideoQualitySheet> {
+  List<QualityOption>? _options;
+  bool _busy = false;
+
+  Player get _player => widget.player;
+
+  @override
+  void initState() {
+    super.initState();
+    _resolve();
+  }
+
+  Future<void> _resolve() async {
+    final fromTracks = qualityOptionsFromTracks(_player.state.tracks.video);
+    if (fromTracks.length > 1) {
+      if (mounted) setState(() => _options = fromTracks);
+      return;
+    }
+    // mpv exposed one rendition; the master playlist may
+    // still list more (some lines hand mpv a variant
+    // directly). Parse it before declaring single-tier.
+    final url = widget.playerController.videoUrl;
+    if (looksLikeHlsPlaylist(url)) {
+      try {
+        final content = await _fetchPlaylist(url);
+        final variants = parseHlsMasterPlaylist(content, url);
+        if (variants.length > 1) {
+          if (mounted) setState(() => _options = variants);
+          return;
+        }
+      } catch (e) {
+        AnikumoLogger().w('Quality: playlist fetch failed', error: e);
+      }
+    }
+    if (mounted) setState(() => _options = fromTracks);
+  }
+
+  Future<String> _fetchPlaylist(String url) async {
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 10);
+    try {
+      final request = await client.getUrl(Uri.parse(url));
+      final referer = widget.playerController.referer;
+      if (referer.isNotEmpty) {
+        request.headers.set(HttpHeaders.refererHeader, referer);
+      }
+      final response = await request.close().timeout(
+        const Duration(seconds: 15),
+      );
+      if (response.statusCode != 200) {
+        throw HttpException('HTTP ${response.statusCode}', uri: Uri.parse(url));
+      }
+      // A master playlist is small; cap the read so a
+      // mislabelled media playlist cannot balloon memory.
+      final buffer = StringBuffer();
+      await for (final chunk in response.transform(
+        const SystemEncoding().decoder,
+      )) {
+        buffer.write(chunk);
+        if (buffer.length > 512 * 1024) break;
+      }
+      return buffer.toString();
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<void> _select(QualityOption option) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final track = option.track;
+      if (track != null) {
+        // Track switch: mpv keeps the playhead.
+        await _player.setVideoTrack(track);
+      } else if (option.uri != null) {
+        // Variant reopen at the saved position.
+        final position = _player.state.position;
+        final wasPlaying = _player.state.playing;
+        final headers = <String, String>{
+          if (widget.playerController.referer.isNotEmpty)
+            'Referer': widget.playerController.referer,
+        };
+        await _player.open(
+          Media(option.uri!, httpHeaders: headers),
+          play: wasPlaying,
+        );
+        if (position > Duration.zero) {
+          await _player.stream.duration
+              .firstWhere((d) => d > Duration.zero)
+              .timeout(
+                const Duration(seconds: 20),
+                onTimeout: () => Duration.zero,
+              )
+              .then((d) async {
+                if (d > Duration.zero) await _player.seek(position);
+              });
+        }
+        widget.playerController.videoUrl = option.uri!;
+      }
+      if (mounted) {
+        AnikumoDialog.showToast(message: S.f('已切换到 {}', [option.label]));
+        Navigator.of(context).pop();
+      }
+    } catch (e) {
+      AnikumoLogger().w('Quality: switch failed', error: e);
+      if (mounted) {
+        AnikumoDialog.showToast(message: S.t('清晰度切换失败'));
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final options = _options;
+    final current = options == null
+        ? null
+        : currentQualityOption(
+            options,
+            currentTrackId: _player.state.track.video.id,
+            currentUrl: widget.playerController.videoUrl,
+          );
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(S.t('清晰度'), style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 8),
+            if (options == null)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 24),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (options.length <= 1)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.info_outline_rounded),
+                title: Text(S.t('当前线路仅一种清晰度')),
+                subtitle: options.isEmpty || options.first.label.isEmpty
+                    ? null
+                    : Text(options.first.label),
+              )
+            else
+              RadioGroup<String>(
+                groupValue: current?.id,
+                onChanged: (id) {
+                  if (_busy || id == null) return;
+                  for (final option in options) {
+                    if (option.id == id) {
+                      _select(option);
+                      break;
+                    }
+                  }
+                },
+                child: Column(
+                  children: [
+                    for (final option in options)
+                      RadioListTile<String>(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          option.label.isEmpty ? S.t('未知清晰度') : option.label,
+                        ),
+                        value: option.id,
+                        enabled: !_busy,
+                      ),
+                  ],
+                ),
+              ),
           ],
         ),
       ),
@@ -636,8 +912,9 @@ class _VideoBookmarksSheet extends StatefulWidget {
 }
 
 class _VideoBookmarksSheetState extends State<_VideoBookmarksSheet> {
-  late List<VideoBookmark> _bookmarks =
-      VideoBookmarks.forEpisode(widget.episodeKey);
+  late List<VideoBookmark> _bookmarks = VideoBookmarks.forEpisode(
+    widget.episodeKey,
+  );
   final _noteController = TextEditingController();
 
   @override
@@ -691,10 +968,7 @@ class _VideoBookmarksSheetState extends State<_VideoBookmarksSheet> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                FilledButton(
-                  onPressed: _add,
-                  child: Text(S.t('添加书签')),
-                ),
+                FilledButton(onPressed: _add, child: Text(S.t('添加书签'))),
               ],
             ),
             if (_bookmarks.isEmpty)
@@ -703,8 +977,8 @@ class _VideoBookmarksSheetState extends State<_VideoBookmarksSheet> {
                 child: Text(
                   S.t('这一集还没有书签'),
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: Theme.of(context).colorScheme.outline,
-                      ),
+                    color: Theme.of(context).colorScheme.outline,
+                  ),
                 ),
               )
             else
@@ -717,9 +991,7 @@ class _VideoBookmarksSheetState extends State<_VideoBookmarksSheet> {
                         dense: true,
                         leading: const Icon(Icons.bookmark_outline),
                         title: Text(
-                          durationToString(
-                            Duration(seconds: bookmark.seconds),
-                          ),
+                          durationToString(Duration(seconds: bookmark.seconds)),
                         ),
                         subtitle: bookmark.note.isEmpty
                             ? null
@@ -738,8 +1010,9 @@ class _VideoBookmarksSheetState extends State<_VideoBookmarksSheet> {
                           },
                         ),
                         onTap: () {
-                          widget.playerController
-                              .seek(Duration(seconds: bookmark.seconds));
+                          widget.playerController.seek(
+                            Duration(seconds: bookmark.seconds),
+                          );
                           Navigator.of(context).pop();
                         },
                       ),

@@ -1,3 +1,4 @@
+import 'package:anikumo/services/storage/safe_settings.dart';
 import 'package:anikumo/services/i18n/app_strings.dart';
 import 'dart:async';
 import 'dart:io';
@@ -15,7 +16,10 @@ import 'package:anikumo/services/manga/manga_features.dart';
 import 'package:anikumo/services/manga/manga_library.dart';
 import 'package:anikumo/services/manga/manga_downloads.dart';
 import 'package:anikumo/services/manga/manga_extras.dart';
+import 'package:anikumo/pages/manga/manga_translation_overlay.dart';
+import 'package:anikumo/services/manga/manga_page_translation.dart';
 import 'package:anikumo/services/manga/reader_spread.dart';
+import 'package:anikumo/services/subtitle/subtitle_translator.dart';
 import 'package:anikumo/pages/manga/manga_widgets.dart';
 import 'package:anikumo/services/manga/manga_api.dart';
 import 'package:anikumo/services/reader_chrome_prefs.dart';
@@ -136,6 +140,17 @@ class _MangaReaderPageState extends State<MangaReaderPage> {
   int _loadTicket = 0;
   final Set<String> _prefetching = {};
 
+  // Batch 299 (#16): page image translation state.
+  // Results are kept per page for the session (the
+  // service also caches on disk by page bytes), the
+  // overlay shows only on its own page, and the chip
+  // flips between translation and original.
+  final Map<int, MangaPageTranslation> _pageTranslations = {};
+  bool _showOriginalText = false;
+  bool _translatingPage = false;
+  MlKitMangaPageOcr? _ownedOcr;
+  MlKitSubtitleTranslator? _ownedTranslator;
+
   final ValueNotifier<int> _pageNotifier = ValueNotifier<int>(0);
   late final PageController _pageController;
   final ScrollController _scrollController = ScrollController();
@@ -148,7 +163,9 @@ class _MangaReaderPageState extends State<MangaReaderPage> {
 
   /// Landscape paged reading shows two-page spreads (batch 14).
   bool _landscape = false;
-  bool get _spreadActive => !_isContinuous && _landscape && _pages.length > 1;
+  bool _doublePage = false;
+  bool get _spreadActive =>
+      _doublePage && !_isContinuous && _landscape && _pages.length > 1;
 
   /// Gallery modes lay pages out in display order: RTL reverses
   /// it. In spread mode the unit is a spread, not a page: the
@@ -212,8 +229,14 @@ class _MangaReaderPageState extends State<MangaReaderPage> {
       _autoElapsed++;
       if (_autoElapsed >= _autoPageSeconds) {
         _autoElapsed = 0;
-        if (_page < _pages.length - 1) {
-          _goToRealPage(_page + 1);
+        final target = mangaTurnTarget(
+          _page,
+          _pages.length,
+          spread: _spreadActive,
+          forward: true,
+        );
+        if (target != null) {
+          _goToRealPage(target);
         }
       }
     });
@@ -244,13 +267,19 @@ class _MangaReaderPageState extends State<MangaReaderPage> {
     _pageController.dispose();
     _scrollController.dispose();
     _pageNotifier.dispose();
+    final ocr = _ownedOcr;
+    if (ocr != null) unawaited(ocr.close());
+    final translator = _ownedTranslator;
+    if (translator != null) unawaited(translator.close());
     super.dispose();
   }
 
   void _applySettings() {
+    _doublePage = readSettingOrDefault(SettingsKeys.mangaDoublePage);
     // Batch 271: a mode remembered for this work wins
     // over the global mode.
-    _mode = MangaReaderModeMemory.modeForWork(_manga.storageKey) ??
+    _mode =
+        MangaReaderModeMemory.modeForWork(_manga.storageKey) ??
         normalizeMangaReaderMode(
           GStorage.getSetting(SettingsKeys.mangaReaderMode),
         );
@@ -933,18 +962,28 @@ class _MangaReaderPageState extends State<MangaReaderPage> {
   }
 
   void _forward() {
-    final step = _spreadActive ? 2 : 1;
-    if (_page < _pages.length - 1) {
-      _goToRealPage(_page + step);
+    final target = mangaTurnTarget(
+      _page,
+      _pages.length,
+      spread: _spreadActive,
+      forward: true,
+    );
+    if (target != null) {
+      _goToRealPage(target);
     } else {
       _nextChapter();
     }
   }
 
   void _backward() {
-    final step = _spreadActive ? 2 : 1;
-    if (_page > 0) {
-      _goToRealPage(_page - step);
+    final target = mangaTurnTarget(
+      _page,
+      _pages.length,
+      spread: _spreadActive,
+      forward: false,
+    );
+    if (target != null) {
+      _goToRealPage(target);
     } else {
       _prevChapter();
     }
@@ -1254,6 +1293,113 @@ class _MangaReaderPageState extends State<MangaReaderPage> {
     _pokeChrome();
   }
 
+  /// Batch 299 (#16): translate the current page —
+  /// OCR + on-device translation, cached by the
+  /// service. Paged modes paint the overlay in place;
+  /// continuous mode opens the page in a dialog with
+  /// the same overlay (the strip's scroll position
+  /// makes in-place alignment unreliable).
+  Future<void> _translateCurrentPage() async {
+    if (_translatingPage || _pages.isEmpty) return;
+    final pageIndex = _page;
+    final existing = _pageTranslations[pageIndex];
+    if (existing != null && !_isContinuous) {
+      setState(() => _showOriginalText = !_showOriginalText);
+      _pokeChrome();
+      return;
+    }
+    setState(() => _translatingPage = true);
+    try {
+      final page = _pages[pageIndex];
+      final spec = mangaPageLoadSpec(
+        manga: _manga,
+        chapter: _chapter,
+        page: page,
+      );
+      final bytes = await _loadPageBytes(page, spec);
+      final service = MangaPageTranslationService(
+        ocr: _ownedOcr ??= MlKitMangaPageOcr(),
+        translator: _ownedTranslator ??= MlKitSubtitleTranslator(),
+      );
+      final result = await service.translatePage(bytes);
+      if (!mounted) return;
+      setState(() {
+        _pageTranslations[pageIndex] = result;
+        _showOriginalText = false;
+      });
+      if (_isContinuous) {
+        await _showTranslationDialog(bytes, result);
+      }
+    } on MangaTranslationException catch (e) {
+      if (!mounted) return;
+      AnikumoDialog.showToast(
+        message: switch (e.failure) {
+          MangaTranslationFailure.noText => S.t('本页没有识别到文字'),
+          MangaTranslationFailure.alreadyChinese => S.t('本页已经是中文，无需翻译'),
+          MangaTranslationFailure.ocrFailed => S.t('文字识别失败，请重试'),
+          MangaTranslationFailure.translatorFailed => S.t('翻译失败，请检查网络后重试'),
+        },
+      );
+    } catch (_) {
+      if (mounted) {
+        AnikumoDialog.showToast(message: S.t('翻译失败，请检查网络后重试'));
+      }
+    } finally {
+      if (mounted) setState(() => _translatingPage = false);
+      _pokeChrome();
+    }
+  }
+
+  Future<void> _showTranslationDialog(
+    Uint8List bytes,
+    MangaPageTranslation translation,
+  ) async {
+    var showOriginal = false;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => Dialog(
+          backgroundColor: Colors.black,
+          insetPadding: const EdgeInsets.all(12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: AspectRatio(
+                  aspectRatio: translation.aspect,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Image.memory(bytes, fit: BoxFit.contain),
+                      MangaTranslationOverlay(
+                        translation: translation,
+                        showOriginal: showOriginal,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  TextButton(
+                    onPressed: () =>
+                        setDialogState(() => showOriginal = !showOriginal),
+                    child: Text(showOriginal ? S.t('看译文') : S.t('对照原文')),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.of(dialogContext).pop(),
+                    child: Text(S.t('关闭')),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   void _openSettings() {
     context.pushNamed('/manga/settings').then((_) {
       if (!mounted) return;
@@ -1266,8 +1412,13 @@ class _MangaReaderPageState extends State<MangaReaderPage> {
 
   @override
   Widget build(BuildContext context) {
-    final landscape =
-        MediaQuery.orientationOf(context) == Orientation.landscape;
+    final size = MediaQuery.sizeOf(context);
+    final landscape = mangaSpreadEnabled(
+      enabled: true,
+      continuous: false,
+      width: size.width,
+      height: size.height,
+    );
     if (landscape != _landscape) {
       _landscape = landscape;
       // The display-index math changes with orientation (spread
@@ -1286,6 +1437,43 @@ class _MangaReaderPageState extends State<MangaReaderPage> {
               child: IgnorePointer(
                 child: ColoredBox(color: Colors.black.withValues(alpha: _dim)),
               ),
+            ),
+          // Batch 299 (#16): translation overlay for the
+          // current page (paged modes; continuous mode
+          // uses the dialog instead). In spread mode it
+          // aligns to the half holding the current page.
+          if (!_isContinuous && _pageTranslations.isNotEmpty)
+            ValueListenableBuilder<int>(
+              valueListenable: _pageNotifier,
+              builder: (context, page, _) {
+                final translation = _pageTranslations[page];
+                if (translation == null) return const SizedBox.shrink();
+                var left = 0.0;
+                var width = size.width;
+                if (_spreadActive) {
+                  final spread = spreadIndexOfPage(page);
+                  final visual = spreadVisualPages(
+                    spread,
+                    _pages.length,
+                    rtl: _isRtl,
+                  );
+                  final slot = visual.indexOf(page);
+                  width = size.width / visual.length;
+                  left = width * (slot < 0 ? 0 : slot);
+                }
+                return Positioned(
+                  left: left,
+                  top: 0,
+                  width: width,
+                  height: size.height,
+                  child: IgnorePointer(
+                    child: MangaTranslationOverlay(
+                      translation: translation,
+                      showOriginal: _showOriginalText,
+                    ),
+                  ),
+                );
+              },
             ),
           if (_showPageNumber && !_loading && _pages.isNotEmpty)
             Positioned(
@@ -1317,6 +1505,53 @@ class _MangaReaderPageState extends State<MangaReaderPage> {
                   );
                 },
               ),
+            ),
+          // Batch 299 (#16): compare/close chip while a
+          // translation overlay is on screen.
+          if (!_isContinuous && _pageTranslations.isNotEmpty)
+            ValueListenableBuilder<int>(
+              valueListenable: _pageNotifier,
+              builder: (context, page, _) {
+                if (!_pageTranslations.containsKey(page)) {
+                  return const SizedBox.shrink();
+                }
+                return Positioned(
+                  bottom: _overlayVisible ? 84 : 16,
+                  left: 0,
+                  right: 0,
+                  child: Center(
+                    child: Material(
+                      color: Colors.black.withValues(alpha: 0.68),
+                      borderRadius: BorderRadius.circular(20),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          TextButton(
+                            onPressed: () => setState(
+                              () => _showOriginalText = !_showOriginalText,
+                            ),
+                            child: Text(
+                              _showOriginalText ? S.t('看译文') : S.t('对照原文'),
+                              style: const TextStyle(color: Colors.white),
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: () => setState(
+                              () => _pageTranslations.remove(page),
+                            ),
+                            icon: const Icon(
+                              AnikumoIcons.close_rounded,
+                              color: Colors.white,
+                              size: 18,
+                            ),
+                            tooltip: S.t('关闭译文'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
             ),
           if (_overlayVisible) ...[
             Positioned(
@@ -1376,6 +1611,27 @@ class _MangaReaderPageState extends State<MangaReaderPage> {
                         ),
                         tooltip: S.t('阅读模式（本作）'),
                       ),
+                      // Batch 299 (#16): page translation
+                      // (Android/iOS only — ML Kit).
+                      if (mangaPageTranslationSupported)
+                        IconButton(
+                          onPressed:
+                              _translatingPage ? null : _translateCurrentPage,
+                          icon: _translatingPage
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Icon(
+                                  AnikumoIcons.translate_rounded,
+                                  color: Colors.white,
+                                ),
+                          tooltip: S.t('翻译本页'),
+                        ),
                       IconButton(
                         onPressed: () =>
                             setState(() => _showDimPanel = !_showDimPanel),
@@ -1468,7 +1724,10 @@ class _MangaReaderPageState extends State<MangaReaderPage> {
                           Expanded(
                             child: _isContinuous
                                 ? Text(
-                                    S.f('第 {} / {} 页（滚动）', [page + 1, _pages.length]),
+                                    S.f('第 {} / {} 页（滚动）', [
+                                      page + 1,
+                                      _pages.length,
+                                    ]),
                                     textAlign: TextAlign.center,
                                     style: const TextStyle(color: Colors.white),
                                   )
@@ -1509,7 +1768,9 @@ class _MangaReaderPageState extends State<MangaReaderPage> {
                                     : AnikumoIcons.play_arrow_rounded,
                                 color: Colors.white,
                               ),
-                              tooltip: _autoScrolling ? S.t('停止自动滚动') : S.t('自动滚动'),
+                              tooltip: _autoScrolling
+                                  ? S.t('停止自动滚动')
+                                  : S.t('自动滚动'),
                             ),
                           if (_isContinuous &&
                               MangaFeatures.isInstalled(
@@ -1826,7 +2087,10 @@ class _PageErrorState extends State<_PageError> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(AnikumoIcons.broken_image_outlined, color: Colors.white54),
+              const Icon(
+                AnikumoIcons.broken_image_outlined,
+                color: Colors.white54,
+              ),
               const SizedBox(height: 8),
               Text(
                 S.t('加载失败，点按重试'),

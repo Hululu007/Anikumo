@@ -69,10 +69,7 @@ class CollectCrudRepository implements ICollectCrudRepository {
     try {
       return _collectiblesBox.values.cast<CollectedBangumi>().toList();
     } catch (e) {
-      AnikumoLogger().w(
-        'GStorage: get all collectibles failed',
-        error: e,
-      );
+      AnikumoLogger().w('GStorage: get all collectibles failed', error: e);
       return [];
     }
   }
@@ -82,10 +79,7 @@ class CollectCrudRepository implements ICollectCrudRepository {
     try {
       return _collectiblesBox.get(id);
     } catch (e) {
-      AnikumoLogger().w(
-        'GStorage: get collectible failed. id=$id',
-        error: e,
-      );
+      AnikumoLogger().w('GStorage: get collectible failed. id=$id', error: e);
       return null;
     }
   }
@@ -96,10 +90,7 @@ class CollectCrudRepository implements ICollectCrudRepository {
       final collectible = _collectiblesBox.get(id);
       return collectible?.type ?? 0;
     } catch (e) {
-      AnikumoLogger().w(
-        'GStorage: get collect type failed. id=$id',
-        error: e,
-      );
+      AnikumoLogger().w('GStorage: get collect type failed. id=$id', error: e);
       return 0;
     }
   }
@@ -107,6 +98,11 @@ class CollectCrudRepository implements ICollectCrudRepository {
   @override
   Future<void> addCollectible(BangumiItem bangumiItem, int type) async {
     try {
+      if (bangumiItem.totalEpisodes <= 0) {
+        bangumiItem.totalEpisodes =
+            _collectiblesBox.get(bangumiItem.id)?.bangumiItem.totalEpisodes ??
+            0;
+      }
       final collectedBangumi = CollectedBangumi(
         bangumiItem,
         DateTime.now(),
@@ -132,6 +128,9 @@ class CollectCrudRepository implements ICollectCrudRepository {
           'GStorage: update collectible failed. collectible not found, id=${bangumiItem.id}',
         );
         return;
+      }
+      if (bangumiItem.totalEpisodes <= 0) {
+        bangumiItem.totalEpisodes = collectible.bangumiItem.totalEpisodes;
       }
       collectible.bangumiItem = bangumiItem;
       await GStorage.putCollectible(collectible);
@@ -178,10 +177,7 @@ class CollectCrudRepository implements ICollectCrudRepository {
     try {
       return _favoritesBox.values.cast<BangumiItem>().toList();
     } catch (e) {
-      AnikumoLogger().i(
-        'GStorage: get favorites failed',
-        error: e,
-      );
+      AnikumoLogger().i('GStorage: get favorites failed', error: e);
       return [];
     }
   }
@@ -192,10 +188,7 @@ class CollectCrudRepository implements ICollectCrudRepository {
       await _favoritesBox.clear();
       await _favoritesBox.flush();
     } catch (e) {
-      AnikumoLogger().i(
-        'GStorage: clear favorites failed',
-        error: e,
-      );
+      AnikumoLogger().i('GStorage: clear favorites failed', error: e);
       rethrow;
     }
   }

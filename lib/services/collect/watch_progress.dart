@@ -4,12 +4,8 @@ import 'package:anikumo/modules/history/history_module.dart';
 /// anime — how far the user got, and the percent when
 /// (and only when) a trustworthy total is known.
 ///
-/// BangumiItem carries no total-episode count locally
-/// (the total only exists behind the episodes API), so
-/// in the collect box [totalEpisodes] is null today and
-/// the UI falls back to a plain "watched N episodes"
-/// line; the percent path lights up wherever a total
-/// becomes available.
+/// B295 persists Bangumi's episode total on the collected item.
+/// Legacy/unknown totals remain zero and never produce a fake percentage.
 class WatchProgress {
   const WatchProgress({
     required this.watchedEpisodes,

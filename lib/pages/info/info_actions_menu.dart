@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:anikumo/bean/dialog/dialog.dart';
 import 'package:anikumo/bean/widget/anikumo_menu.dart';
 import 'package:anikumo/modules/bangumi/bangumi_item.dart';
+import 'package:anikumo/pages/discover/work_qr_dialog.dart';
 import 'package:anikumo/services/library/user_library.dart';
 import 'package:anikumo/services/logging/logger.dart';
 import 'package:anikumo/utils/device.dart';
@@ -204,6 +205,16 @@ class _InfoActionsMenuState extends State<InfoActionsMenu> {
         AnikumoMenuItem(
           onPressed: _openExternally,
           label: S.t('外部打开'),
+        ),
+        // Batch 297 (#24): share QR code.
+        AnikumoMenuItem(
+          onPressed: () => showWorkQrCode(
+            context,
+            title: _title,
+            bangumiId: widget.bangumiItem.id,
+            url: 'https://bangumi.tv/subject/${widget.bangumiItem.id}',
+          ),
+          label: S.t('生成二维码'),
         ),
       ],
       builder: (context, toggle) => IconButton(

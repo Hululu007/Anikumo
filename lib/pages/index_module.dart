@@ -16,6 +16,7 @@ import 'package:anikumo/pages/popular/popular_module.dart';
 import 'package:anikumo/pages/manga/manga_module.dart';
 import 'package:anikumo/pages/novel/novel_module.dart';
 import 'package:anikumo/pages/liuguang/liuguang_module.dart';
+import 'package:anikumo/pages/local_video/local_video_module.dart';
 import 'package:anikumo/pages/profile/profile_module.dart';
 import 'package:anikumo/pages/route_error_page.dart';
 import 'package:anikumo/pages/search/search_module.dart';
@@ -130,6 +131,7 @@ final indexModule = createModule(
       ..module(mangaModule)
       ..module(novelModule)
       ..module(liuguangModule)
+      ..module(localVideoModule)
       ..module(profileModule);
   },
 );

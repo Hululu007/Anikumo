@@ -138,22 +138,53 @@ class PipUtils {
     }
   }
 
-  // 进入桌面设备小窗模式，并用播放源比例固定窗口宽高比
-  static Future<void> enterDesktopPIPWindow(
-      {int width = 16, int height = 9}) async {
+  /// Batch 297 (#27): desktop mini mode remembers the
+  /// window bounds from before entry so exiting
+  /// restores the exact previous size and position
+  /// (it used to reset to a fixed 1280x860 centered).
+  static Rect? _preMiniBounds;
+  static bool _preMiniMaximized = false;
+
+  static bool get desktopMiniActive => _preMiniBounds != null;
+
+  /// Mini window size for a video aspect: 480 wide,
+  /// clamped so very tall videos stay on screen.
+  static Size desktopMiniSize({required int width, required int height}) {
     final Size aspectSize = getPIPAspectSize(width: width, height: height);
     final double aspectRatio = aspectSize.width / aspectSize.height;
-    const double pipWidth = 480;
-    await windowManager.setAlwaysOnTop(true);
-    await windowManager.setAspectRatio(aspectRatio);
-    await windowManager.setSize(Size(pipWidth, pipWidth / aspectRatio));
+    const double miniWidth = 480;
+    final miniHeight = (miniWidth / aspectRatio).clamp(200.0, 640.0);
+    return Size(miniWidth, miniHeight);
   }
 
-  // 退出桌面设备小窗模式
+  // 进入桌面迷你模式：置顶小窗，比例跟随播放源
+  static Future<void> enterDesktopPIPWindow(
+      {int width = 16, int height = 9}) async {
+    if (_preMiniBounds == null) {
+      _preMiniMaximized = await windowManager.isMaximized();
+      if (_preMiniMaximized) await windowManager.unmaximize();
+      _preMiniBounds = await windowManager.getBounds();
+    }
+    final Size aspectSize = getPIPAspectSize(width: width, height: height);
+    await windowManager.setAlwaysOnTop(true);
+    await windowManager.setAspectRatio(aspectSize.width / aspectSize.height);
+    await windowManager.setSize(desktopMiniSize(width: width, height: height));
+  }
+
+  // 退出桌面迷你模式：恢复进入前的尺寸与位置
   static Future<void> exitDesktopPIPWindow() async {
-    final lowResolution = await isLowResolution();
     await windowManager.setAlwaysOnTop(false);
     await windowManager.setAspectRatio(0);
+    final bounds = _preMiniBounds;
+    final wasMaximized = _preMiniMaximized;
+    _preMiniBounds = null;
+    _preMiniMaximized = false;
+    if (bounds != null) {
+      await windowManager.setBounds(bounds);
+      if (wasMaximized) await windowManager.maximize();
+      return;
+    }
+    final lowResolution = await isLowResolution();
     await windowManager
         .setSize(lowResolution ? const Size(800, 600) : const Size(1280, 860));
     await windowManager.center();
